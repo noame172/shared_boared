@@ -25,7 +25,7 @@ Read in this order:
 6. `client/gui.py` - the window and how screens are switched.
 7. `client/ui/board/screen.py` - the board screen; its top comment lists the other files in that folder.
 
-Supporting files: `security.py` (passwords and secrets), `config.py` (paths and ports), `setup_env.py` (first-time setup), `client/ui/` (`login.py`, `boards.py`, `board_grid.py`, `widgets.py`, `popups.py`, `theme.py`, `graphics.py`, `motion.py`). `unused_v2/` is an old unfinished version that nothing uses - ignore it.
+Supporting files: `security.py` (passwords and secrets), `config.py` (paths and ports), `setup_env.py` (first-time setup), `client/ui/` (`login.py`, `boards.py`, `board_grid.py`, `widgets.py`, `popups.py`, `theme.py`, `graphics.py`, `motion.py`).
 
 **One example, start to finish** (you drag a note): `board/mouse.py` moves it on screen, `board/actions.py` sends `obj_update`, `server/server.py` receives it, `server/board.py` checks and saves it, and the server pushes `obj_updated` to teammates, whose `board/screen.py` `handle_push` redraws it.
 

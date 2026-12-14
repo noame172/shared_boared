@@ -110,10 +110,6 @@ class DatabaseManager:
         with self._lock:
             return self._connection.execute(sql, values).fetchone()
 
-    def close(self) -> None:
-        with self._lock:
-            self._connection.close()
-
     # ---- users ----------------------------------------------------------------------------
     def create_user(self, username: str, salt: bytes, password_hash: bytes) -> int:
         try:
@@ -125,15 +121,6 @@ class DatabaseManager:
 
     def get_user_by_name(self, username: str):
         return self._read_one("SELECT * FROM users WHERE username = ?", (username,))
-
-    def get_user(self, user_id: int):
-        return self._read_one("SELECT * FROM users WHERE id = ?", (user_id,))
-
-    def update_password(self, user_id: int, salt: bytes, password_hash: bytes) -> None:
-        self._write("UPDATE users SET salt=?, pw_hash=? WHERE id=?", (salt, password_hash, user_id))
-
-    def delete_user(self, user_id: int) -> None:
-        self._write("DELETE FROM users WHERE id = ?", (user_id,))
 
     # ---- boards ----------------------------------------------------------------------------
     def create_board(self, name: str, owner_id: int) -> int:
@@ -170,12 +157,6 @@ class DatabaseManager:
         code = new_invite_code()
         self._write("UPDATE boards SET invite_code=? WHERE id=?", (code, board_id))
         return code
-
-    def rename_board(self, board_id: int, name: str) -> None:
-        self._write("UPDATE boards SET name=? WHERE id=?", (name, board_id))
-
-    def delete_board(self, board_id: int) -> None:
-        self._write("DELETE FROM boards WHERE id = ?", (board_id,))
 
     # ---- permissions ------------------------------------------------------------------------
     def set_role(self, user_id: int, board_id: int, role: str) -> None:
