@@ -1,0 +1,6 @@
+secrets.env
+certs/
+data/
+exports/
+__pycache__/
+*.pyc

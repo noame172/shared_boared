@@ -1,1 +1,62 @@
-# shared_boared
+# Shared Board - MVP demo
+
+Real-time collaborative whiteboard. Python 3.10+ (Tkinter for the GUI). No npm - this is NOT a Node project. The one-time TLS cert uses the openssl tool, or `pip install cryptography` if openssl is missing (typical on Windows).
+
+## Run it
+    python3 demo.py          # headless end-to-end self-test (31 checks, prints a walkthrough)
+    python3 launch_demo.py   # GUI demo: server + two windows (alice & bob) on a seeded board
+
+Manual mode (separate terminals / machines):
+    python3 server_main.py
+    python3 client_main.py            # register an account, then pick or create a board
+
+Optional real LLM: put `ANTHROPIC_API_KEY=...` in `secrets.env` (git-ignored, created by setup). Without a key an offline provider with the same prompt/JSON contract is used.
+
+## New here? How the code is organised
+The **server** holds the real copy of every board. A **client** asks it for changes; the server checks them, saves them and tells everyone else on that board.
+
+Read in this order:
+
+1. `common/protocol.py` - what a message looks like on the network.
+2. `common/models.py` - the objects on a board and how their values are checked.
+3. `server/server.py` - one thread per client; one `_handle_...` method per request.
+4. `server/board.py` (rules and permissions), `server/database.py` (SQLite), `server/ai.py` (assistant).
+5. `client/net.py` - sends requests and receives replies.
+6. `client/gui.py` - the window and how screens are switched.
+7. `client/ui/board/screen.py` - the board screen; its top comment lists the other files in that folder.
+
+Supporting files: `security.py` (passwords and secrets), `config.py` (paths and ports), `setup_env.py` (first-time setup), `client/ui/` (`login.py`, `boards.py`, `board_grid.py`, `widgets.py`, `popups.py`, `theme.py`, `graphics.py`, `motion.py`). `unused_v2/` is an old unfinished version that nothing uses - ignore it.
+
+**One example, start to finish** (you drag a note): `board/mouse.py` moves it on screen, `board/actions.py` sends `obj_update`, `server/server.py` receives it, `server/board.py` checks and saves it, and the server pushes `obj_updated` to teammates, whose `board/screen.py` `handle_push` redraws it.
+
+## Requirement map
+| Requirement | Where |
+|---|---|
+| OOP (>=4 classes, abstraction/inheritance/polymorphism/encapsulation) | `common/models.py` (BoardObject ABC -> TextObject, StickyNote, ShapeObject), `server/board.py` (User, Board, BoardManager), `server/server.py` (ClientConnection, BoardServer), `server/ai.py` (LLMProvider ABC, AIManager), `server/database.py` (DatabaseManager) |
+| TCP sockets, concurrent clients, custom protocol, no web frameworks | `common/protocol.py` (length-prefixed JSON), thread-per-client in `server/server.py` |
+| AI integration (prompt -> LLM call -> parse/validate) | `server/ai.py` |
+| Threads + shared-state locking | per-board `RLock`, per-connection send lock, DB lock |
+| Database CRUD + file system | `server/database.py` (SQLite), export/import JSON files |
+| Encryption | TLS 1.2+/1.3 via `ssl`, client pins the server certificate |
+| Salt + pepper, SQLi, secrets | `security.py` (scrypt over HMAC(pepper, pw), per-user salt), parameterised SQL only, pepper/API key in `secrets.env`/env |
+| GUI | `client/gui.py` (window) + `client/ui/` (sign in, board list, board screen, assistant panel) |
+
+UI logic tests (shape maths, undo history, pan and zoom): `python -m unittest discover tests`
+
+## GUI cheat sheet
+The board is an endless canvas. Double-click empty space for a sticky note. Drag to move, drag the round handles to resize, drag on empty space to select several. Only the board owner can delete other people's objects.
+
+| Action | Keys / mouse |
+|---|---|
+| Select, Pan, Text, Sticky note | V, H, T, N |
+| Rectangle, Ellipse, Line | R, O, L (drag, or click for a default size) |
+| Pan | hold Space and drag, middle or right drag, mouse wheel (Shift = sideways) |
+| Zoom / show everything / actual size | Ctrl+wheel or Ctrl+= / Ctrl+-, Ctrl+0, Ctrl+1 |
+| Undo / redo | Ctrl+Z, Ctrl+Y |
+| Duplicate, select all, delete | Ctrl+D, Ctrl+A, Delete |
+| Nudge selection | arrows (Shift = 10x) |
+| Edit text / finish editing | Enter or double-click / Esc |
+
+Set `BOARD_REDUCE_MOTION=1` to turn animations off (the Windows "animation effects" setting is respected too).
+
+Private boards: every board gets an 8-character invite code when it is created. The owner sees it under **Invite** (Copy code / New code). Anyone else must enter it the first time they join; after that they are a member and rejoin without it. "New code" stops the old one from working, but people who already joined keep access. 5 wrong codes lock that user out of that board for 30 seconds.
