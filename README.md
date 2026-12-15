@@ -4,7 +4,6 @@ Real-time collaborative whiteboard. Python 3.10+ (Tkinter for the GUI). No npm -
 
 ## Run it
     python3 demo.py          # headless end-to-end self-test (31 checks, prints a walkthrough)
-    python3 launch_demo.py   # GUI demo: server + two windows (alice & bob) on a seeded board
 
 Manual mode (separate terminals / machines):
     python3 server_main.py

@@ -1,7 +1,7 @@
 """Start the graphical app:  python3 client_main.py [--host H] [--port P]
 
 The other options (--user, --password, --board, --invite) sign in and open a board
-automatically. `launch_demo.py` uses them.
+automatically, which is handy for testing.
 """
 import argparse
 
