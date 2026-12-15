@@ -12,6 +12,14 @@ from common.models import MAX_STROKE_POINTS, format_stroke
 
 # The three pen sizes the user can choose, as the width of the line in board units.
 PEN_WIDTHS = (2, 4, 8)
+# The colours the pen can draw in (the "colour plate"), as #rrggbb. All of them are dark or
+# strong enough to be seen on the pale board. They are shown in this order, six per row.
+PEN_COLORS = [
+    "#1b1c1f", "#686b72", "#c4372f", "#e8710a", "#e0a800", "#2c7a3f",  # black, grey, red, orange, yellow, green
+    "#0d7280", "#2a52c9", "#7b3fb0", "#d6336c", "#8a5a2b", "#3b9ae1",  # teal, blue, purple, pink, brown, light blue
+]
+PEN_COLORS_PER_ROW = 6
+DEFAULT_PEN_COLOR = "#2a52c9"
 MIN_POINT_GAP = 2.0  # a new point is only kept if it is at least this far from the last one
 
 

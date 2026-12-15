@@ -322,14 +322,13 @@ class MouseController:
         """Show the line as it is so far. It is replaced by the real stroke on release."""
         camera = self.board.camera
         screen_points = [camera.to_screen(x, y) for x, y in drag.points]
-        ink = theme.SWATCHES[self.board.swatch_index].ink
         self.board.canvas.delete(drawing.PREVIEW)
-        drawing.draw_pen_line(self.board.canvas, screen_points, ink, self._pen_width() * camera.scale,
+        drawing.draw_pen_line(self.board.canvas, screen_points, self.board.pen_color, self._pen_width() * camera.scale,
                               (drawing.BOARD, drawing.PREVIEW))
 
     def _finish_stroke(self, drag: DrawingStroke) -> None:
-        ink = theme.SWATCHES[self.board.swatch_index].ink
-        self.board.actions.create([("stroke", stroke_fields(drag.points, self._pen_width(), ink))])
+        fields = stroke_fields(drag.points, self._pen_width(), self.board.pen_color)
+        self.board.actions.create([("stroke", fields)])
 
     def _erase_at(self, event) -> None:
         """Hide the drawing under the eraser. It is really deleted when the button is released."""

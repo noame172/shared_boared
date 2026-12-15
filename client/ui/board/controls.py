@@ -12,7 +12,7 @@ import tkinter as tk
 from client.ui import graphics, theme
 from client.ui.board import sharing
 from client.ui.board.assistant import DRAWER_WIDTH
-from client.ui.board.pen import PEN_WIDTHS
+from client.ui.board.pen import PEN_COLORS, PEN_COLORS_PER_ROW, PEN_WIDTHS
 from client.ui.widgets import Button, Card, tooltips
 
 # The toolbar, in order: (tool name, tooltip). The name is also the icon name.
@@ -21,7 +21,12 @@ TOOLS = [("select", "Select  (V)"), ("hand", "Pan  (H or hold Space)"), ("pen", 
          ("sticky", "Sticky note  (N)"), ("rect", "Rectangle  (R)"), ("circle", "Ellipse  (O)"),
          ("line", "Line  (L)")]
 SWATCH_SPACING = 26
+# These tools draw in the DARK version of the chosen colour (the pale one would be hard to
+# see on the board), so while one of them is chosen the colour dots show that dark version.
+# The pen is not in the list: it has its own colour plate (see _build_pen_panel).
+TOOLS_THAT_USE_DARK_INK = ("text", "line")
 PEN_SIZE_SPACING = 34  # distance between the three pen size choices
+PEN_COLOR_SPACING = 30  # distance between the colours of the pen's colour plate
 PEN_SIZE_DOTS = (6, 10, 16)  # how big each choice is drawn (the real pen widths are in pen.py)
 MAX_AVATARS = 4  # more people than this are shown as "+2"
 EDGE_MARGIN = 14  # distance of the panels from the window edges
@@ -35,7 +40,7 @@ class FloatingControls:
         self.share_card = self._build_share_panel()
         self.tool_card = self._build_toolbar()
         self.zoom_card = self._build_zoom_panel()
-        self.pen_card = self._build_pen_sizes_panel()  # only shown while the pen is chosen
+        self.pen_card = self._build_pen_panel()  # only shown while the pen is chosen
 
     @staticmethod
     def _floating_card(parent, padding: int, radius: int) -> Card:
@@ -110,15 +115,25 @@ class FloatingControls:
                command=self.board.fit).pack(side="left")
         return card
 
-    def _build_pen_sizes_panel(self) -> Card:
-        """A small panel above the toolbar for choosing how thick the pen is."""
-        card = self._floating_card(self.board, 6, 12)
-        tk.Label(card.body, text="Pen size", font=theme.font(12), bg=theme.SURFACE,
-                 fg=theme.TEXT_MUTED).pack(side="left", padx=(theme.px(8), theme.px(4)))
-        self.pen_canvas = tk.Canvas(card.body, width=theme.px(PEN_SIZE_SPACING * len(PEN_WIDTHS)),
-                                    height=theme.px(32), bg=theme.SURFACE, highlightthickness=0, cursor="hand2")
-        self.pen_canvas.pack(side="left")
-        self.pen_canvas.bind("<Button-1>", self._on_pen_size_click)
+    def _build_pen_panel(self) -> Card:
+        """The panel above the toolbar while the pen is chosen: how thick it is, and its colour."""
+        card = self._floating_card(self.board, 8, 12)
+        size_row = tk.Frame(card.body, bg=theme.SURFACE)
+        size_row.pack(fill="x")
+        tk.Label(size_row, text="Size", font=theme.font(12), bg=theme.SURFACE,
+                 fg=theme.TEXT_MUTED).pack(side="left", padx=(theme.px(4), theme.px(8)))
+        self.pen_size_canvas = tk.Canvas(size_row, width=theme.px(PEN_SIZE_SPACING * len(PEN_WIDTHS)),
+                                         height=theme.px(32), bg=theme.SURFACE, highlightthickness=0,
+                                         cursor="hand2")
+        self.pen_size_canvas.pack(side="left")
+        self.pen_size_canvas.bind("<Button-1>", self._on_pen_size_click)
+
+        rows_of_colors = (len(PEN_COLORS) + PEN_COLORS_PER_ROW - 1) // PEN_COLORS_PER_ROW  # divide, rounding up
+        self.pen_color_canvas = tk.Canvas(card.body, width=theme.px(PEN_COLOR_SPACING * PEN_COLORS_PER_ROW),
+                                          height=theme.px(PEN_COLOR_SPACING * rows_of_colors),
+                                          bg=theme.SURFACE, highlightthickness=0, cursor="hand2")
+        self.pen_color_canvas.pack(pady=(theme.px(4), 0))
+        self.pen_color_canvas.bind("<Button-1>", self._on_pen_color_click)
         return card
 
     @staticmethod
@@ -164,7 +179,8 @@ class FloatingControls:
     def highlight_tool(self, tool: str) -> None:
         for name, button in self.tool_buttons.items():
             button.change(selected=name == tool)
-        self.show_pen_sizes()
+        self.paint_swatches()  # the dots may need to switch between pale and dark
+        self.show_pen_options()
         self.layout()  # the pen size panel appears or disappears
 
     def update_buttons(self) -> None:
@@ -179,13 +195,17 @@ class FloatingControls:
     def show_zoom(self, zoom: float) -> None:
         self.zoom_button.change(text=f"{round(zoom * 100)}%")
 
-    def show_pen_sizes(self) -> None:
-        """Draw the three pen size choices, with a ring around the chosen one."""
-        canvas = self.pen_canvas
+    def show_pen_options(self) -> None:
+        """Draw the pen's size choices and colour plate, with a ring around each chosen one."""
+        self._paint_pen_sizes()
+        self._paint_pen_colors()
+
+    def _paint_pen_sizes(self) -> None:
+        canvas = self.pen_size_canvas
         canvas.delete("all")
         canvas.images = []  # keeps the images alive
         spacing, middle_y = theme.px(PEN_SIZE_SPACING), theme.px(16)
-        ink = theme.SWATCHES[self.board.swatch_index].ink
+        ink = self.board.pen_color  # the sizes are drawn in the pen's colour
         for index, diameter in enumerate(PEN_SIZE_DOTS):
             center_x = index * spacing + spacing // 2
             if index == self.board.pen_size_index:
@@ -199,16 +219,46 @@ class FloatingControls:
             canvas.create_image(center_x, middle_y, image=dot)
             canvas.images.append(dot)
 
+    def _paint_pen_colors(self) -> None:
+        canvas = self.pen_color_canvas
+        canvas.delete("all")
+        canvas.images = []
+        spacing = theme.px(PEN_COLOR_SPACING)
+        for number, color in enumerate(PEN_COLORS):
+            row, column = divmod(number, PEN_COLORS_PER_ROW)  # which line and which place in the line
+            center_x, center_y = column * spacing + spacing // 2, row * spacing + spacing // 2
+            is_chosen = color == self.board.pen_color
+            if is_chosen:  # a ring around the chosen colour
+                ring = graphics.rounded_rectangle(theme.px(26), theme.px(26), theme.px(13), theme.ACCENT,
+                                                  theme.SURFACE)
+                gap = graphics.rounded_rectangle(theme.px(22), theme.px(22), theme.px(11), theme.SURFACE, theme.ACCENT)
+                canvas.create_image(center_x, center_y, image=ring)
+                canvas.create_image(center_x, center_y, image=gap)
+                canvas.images += [ring, gap]
+            dot = graphics.rounded_rectangle(theme.px(18), theme.px(18), theme.px(9), color, theme.SURFACE,
+                                             theme.mix(color, "#000000", 0.25))
+            canvas.create_image(center_x, center_y, image=dot)
+            canvas.images.append(dot)
+
     def _on_pen_size_click(self, event) -> None:
         index = event.x // theme.px(PEN_SIZE_SPACING)
         self.board.set_pen_size(min(len(PEN_WIDTHS) - 1, index))
+
+    def _on_pen_color_click(self, event) -> None:
+        spacing = theme.px(PEN_COLOR_SPACING)
+        column = min(PEN_COLORS_PER_ROW - 1, event.x // spacing)
+        number = (event.y // spacing) * PEN_COLORS_PER_ROW + column
+        if 0 <= number < len(PEN_COLORS):
+            self.board.set_pen_color(PEN_COLORS[number])
 
     def paint_swatches(self) -> None:
         canvas = self.swatch_canvas
         canvas.delete("all")
         canvas.images = []  # keeps the images alive
         spacing, middle_y = theme.px(SWATCH_SPACING), theme.px(18)
+        uses_dark_ink = self.board.tool in TOOLS_THAT_USE_DARK_INK
         for index, swatch in enumerate(theme.SWATCHES):
+            shown_color = swatch.ink if uses_dark_ink else swatch.fill
             center_x = index * spacing + spacing // 2
             if index == self.board.swatch_index:  # a ring around the chosen one
                 ring = graphics.rounded_rectangle(theme.px(26), theme.px(26), theme.px(13), theme.ACCENT, theme.SURFACE)
@@ -216,15 +266,14 @@ class FloatingControls:
                 canvas.create_image(center_x, middle_y, image=ring)
                 canvas.create_image(center_x, middle_y, image=gap)
                 canvas.images += [ring, gap]
-            dot = graphics.rounded_rectangle(theme.px(18), theme.px(18), theme.px(9), swatch.fill, theme.SURFACE,
-                                             theme.mix(swatch.fill, "#000000", 0.25))
+            dot = graphics.rounded_rectangle(theme.px(18), theme.px(18), theme.px(9), shown_color, theme.SURFACE,
+                                             theme.mix(shown_color, "#000000", 0.25))
             canvas.create_image(center_x, middle_y, image=dot)
             canvas.images.append(dot)
 
     def _on_swatch_click(self, event) -> None:
         index = event.x // theme.px(SWATCH_SPACING)
         self.board.pick_color(min(len(theme.SWATCHES) - 1, index))
-        self.show_pen_sizes()  # the pen sizes are drawn in the chosen colour
 
     def show_users(self, names: list) -> None:
         """Draw one overlapping circle per person, yourself first."""

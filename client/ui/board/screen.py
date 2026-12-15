@@ -30,6 +30,7 @@ from client.ui.board.editor import TextEditor
 from client.ui.board.history import Changed
 from client.ui.board.keyboard import KeyboardShortcuts
 from client.ui.board.mouse import MouseController
+from client.ui.board.pen import DEFAULT_PEN_COLOR
 
 GRID_SPACING = 24  # distance between the background dots, in board units
 MIN_GRID_SPACING = 14  # in pixels; closer than this when zoomed out looks noisy
@@ -54,6 +55,7 @@ class BoardFrame(tk.Frame):
         self.tool = "select"
         self.swatch_index = 0  # which colour in theme.SWATCHES is chosen
         self.pen_size_index = 1  # which width in pen.PEN_WIDTHS the pen draws with (1 = medium)
+        self.pen_color = DEFAULT_PEN_COLOR  # the pen has its own colour plate, apart from the toolbar dots
         self.camera = Camera(theme.UI_SCALE)
         self._grid_image = None
         self._grid_made_for = None  # (width, height, spacing) of the current image
@@ -252,7 +254,11 @@ class BoardFrame(tk.Frame):
 
     def set_pen_size(self, index: int) -> None:
         self.pen_size_index = index
-        self.controls.show_pen_sizes()
+        self.controls.show_pen_options()
+
+    def set_pen_color(self, color: str) -> None:
+        self.pen_color = color
+        self.controls.show_pen_options()
 
     def pick_color(self, index: int) -> None:
         """Choose a colour for new objects, and recolour the selected ones."""
