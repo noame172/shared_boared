@@ -9,7 +9,7 @@ Manual mode (separate terminals / machines):
     python3 server_main.py
     python3 client_main.py            # register an account, then pick or create a board
 
-Optional real LLM: put `GEMINI_API_KEY=...` in `secrets.env` (git-ignored, created by setup). Without a key an offline provider with the same prompt/JSON contract is used.
+The AI assistant runs offline: a built-in provider reads the same prompt and answers in the same JSON format a real language model would.
 
 ## New here? How the code is organised
 The **server** holds the real copy of every board. A **client** asks it for changes; the server checks them, saves them and tells everyone else on that board.
@@ -37,7 +37,7 @@ Supporting files: `security.py` (passwords and secrets), `config.py` (paths and 
 | Threads + shared-state locking | per-board `RLock`, per-connection send lock, DB lock |
 | Database CRUD + file system | `server/database.py` (SQLite), export/import JSON files |
 | Encryption | TLS 1.2+/1.3 via `ssl`, client pins the server certificate |
-| Salt + pepper, SQLi, secrets | `security.py` (scrypt over HMAC(pepper, pw), per-user salt), parameterised SQL only, pepper/API key in `secrets.env`/env |
+| Salt + pepper, SQLi, secrets | `security.py` (scrypt over HMAC(pepper, pw), per-user salt), parameterised SQL only, pepper in `secrets.env`/env |
 | GUI | `client/gui.py` (window) + `client/ui/` (sign in, board list, board screen, assistant panel) |
 
 UI logic tests (shape maths, undo history, pan and zoom): `python -m unittest discover tests`

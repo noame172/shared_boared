@@ -12,15 +12,10 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.error
-import urllib.request
 from abc import ABC, abstractmethod
 from collections import Counter
 
 from common.models import BoardObject
-from security import SecretsManager
-
-DEFAULT_MODEL = "gemini-2.5-flash"
 
 # The instructions given to the model. The sentence about "DATA" is there so that text
 # written on a board cannot give the model new instructions.
@@ -40,7 +35,7 @@ class AIResponseError(Exception):
 
 
 class LLMProvider(ABC):
-    """Anything that can answer a prompt. The two classes below are interchangeable."""
+    """Anything that can answer a prompt. A different one (a real language model) could be added later."""
 
     name = "abstract"
 
@@ -49,57 +44,11 @@ class LLMProvider(ABC):
         """Send the prompt and return the model's answer as text."""
 
 
-class GeminiProvider(LLMProvider):
-    """The real model (Google Gemini), called over the internet."""
-
-    name = "gemini"
-    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    MAX_ANSWER_TOKENS = 1500  # limits the length (and cost) of the answer
-    TIMEOUT_SECONDS = 30
-
-    def __init__(self, api_key: str, model: str):
-        self._api_key = api_key
-        self._model = model
-
-    def complete(self, system_prompt: str, prompt: str) -> str:
-        answer = self._send(system_prompt, prompt)
-        try:
-            # The reply holds a list of "parts" (pieces of the answer); we join their text.
-            parts = answer["candidates"][0]["content"]["parts"]
-            text_parts = [part.get("text", "") for part in parts]
-        except (KeyError, IndexError, TypeError) as error:
-            raise AIResponseError("unexpected LLM response envelope") from error
-        return "".join(text_parts)
-
-    def _send(self, system_prompt: str, prompt: str) -> dict:
-        body = {
-            "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "maxOutputTokens": self.MAX_ANSWER_TOKENS,
-                "responseMimeType": "application/json",  # ask for JSON only
-                "thinkingConfig": {"thinkingBudget": 0},  # no hidden "thinking": faster, and cheaper
-            },
-        }
-        headers = {
-            "content-type": "application/json",
-            "x-goog-api-key": self._api_key,
-        }
-        url = self.URL.format(model=self._model)
-        request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                         headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=self.TIMEOUT_SECONDS) as response:
-                return json.loads(response.read())
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-            raise AIResponseError(f"LLM request failed: {error}") from error
-
-
 class OfflineHeuristicProvider(LLMProvider):
-    """A stand-in used when there is no API key, so the demo still works.
+    """Answers prompts without any outside service.
 
     It is not real AI: it just counts words and groups objects by type. It reads the same
-    prompt and answers in the same format as the real model.
+    prompt and answers in the same format a real language model would.
     """
 
     name = "offline-demo"
@@ -155,15 +104,10 @@ class OfflineHeuristicProvider(LLMProvider):
 
 
 class AIManager:
-    """Runs the three steps, using whichever provider is available."""
+    """Runs the three steps with a provider."""
 
-    def __init__(self, secrets: SecretsManager):
-        api_key = secrets.get("GEMINI_API_KEY")
-        self._provider: LLMProvider
-        if api_key:
-            self._provider = GeminiProvider(api_key, secrets.get("BOARD_AI_MODEL", DEFAULT_MODEL))
-        else:
-            self._provider = OfflineHeuristicProvider()
+    def __init__(self):
+        self._provider: LLMProvider = OfflineHeuristicProvider()
 
     @property
     def provider_name(self) -> str:

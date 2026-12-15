@@ -301,7 +301,7 @@ class BoardServer:
         self.hasher = PasswordHasher(secrets.require("BOARD_PEPPER"))
         self.login_throttle = LoginThrottle()
         self.boards = BoardManager(database)
-        self.ai = AIManager(secrets)
+        self.ai = AIManager()
         self.export_folder = Path(export_folder)
         self.tls_context = self._make_tls_context(certificate_file, key_file)
 
