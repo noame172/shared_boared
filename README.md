@@ -49,7 +49,7 @@ The board is an endless canvas. Double-click empty space for a sticky note. Drag
 | Action | Keys / mouse |
 |---|---|
 | Select, Pan, Text, Sticky note | V, H, T, N |
-| Pen (freehand drawing), Eraser | P, E (the pen has three sizes in a panel above the toolbar; the eraser deletes whole drawings it touches) |
+| Pen (freehand drawing), Eraser, Fill | P, E, F (pick a colour on the plate, then with Fill click inside a drawing to paint it; the pen has three sizes in a panel above the toolbar; the eraser deletes whole drawings it touches) |
 | Rectangle, Ellipse, Line | R, O, L (drag, or click for a default size) |
 | Pan | hold Space and drag, middle or right drag, mouse wheel (Shift = sideways) |
 | Zoom / show everything / actual size | Ctrl+wheel or Ctrl+= / Ctrl+-, Ctrl+0, Ctrl+1 |

@@ -68,6 +68,14 @@ def stroke_is_filled(content: str) -> bool:
     return isinstance(content, str) and content.partition("|")[0].endswith(FILLED_MARK)
 
 
+def add_fill_mark(content: str) -> str:
+    """The same stroke text, but marked as filled. Already filled text is returned unchanged."""
+    if stroke_is_filled(content):
+        return content
+    width_text, separator, point_text = content.partition("|")
+    return f"{width_text}{FILLED_MARK}{separator}{point_text}"
+
+
 def format_stroke(pen_width: float, points: list, filled: bool = False) -> str:
     """Turn a pen width and a list of (dx, dy) points into the text saved in `content`.
 

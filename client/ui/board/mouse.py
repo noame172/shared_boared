@@ -11,7 +11,8 @@ from dataclasses import dataclass
 
 from client.ui import theme
 from client.ui.board import drawing
-from client.ui.board.geometry import KINDS_WITHOUT_TEXT, bounding_box, object_at, resized, stroke_at
+from client.ui.board.geometry import KINDS_WITHOUT_TEXT, bounding_box, object_at, resized, shape_at, stroke_at
+from common.models import add_fill_mark
 from client.ui.board.history import Changed
 from client.ui.board.pen import MIN_POINT_GAP, PEN_WIDTHS, keep_if_far_enough, stroke_fields
 from client.ui.widgets import tooltips
@@ -160,6 +161,8 @@ class MouseController:
         elif tool == "eraser":
             self.drag = Erasing(set())
             self._erase_at(event)
+        elif tool == "fill":
+            self._fill_at(event)
         elif tool in ("text", "sticky"):
             if not was_typing:  # otherwise this click only finishes the previous note
                 self._press_with_writing_tool(event, tool)
@@ -324,11 +327,28 @@ class MouseController:
         screen_points = [camera.to_screen(x, y) for x, y in drag.points]
         self.board.canvas.delete(drawing.PREVIEW)
         drawing.draw_pen_line(self.board.canvas, screen_points, self.board.pen_color, self._pen_width() * camera.scale,
-                              (drawing.BOARD, drawing.PREVIEW), filled=self.board.pen_fills)
+                              (drawing.BOARD, drawing.PREVIEW))
 
     def _finish_stroke(self, drag: DrawingStroke) -> None:
-        fields = stroke_fields(drag.points, self._pen_width(), self.board.pen_color, self.board.pen_fills)
+        fields = stroke_fields(drag.points, self._pen_width(), self.board.pen_color)
         self.board.actions.create([("stroke", fields)])
+
+    def _fill_at(self, event) -> None:
+        """Paint the inside of the drawing under the click with the chosen pen colour.
+
+        A drawing is filled by closing it (its end joins its start) and painting the inside,
+        so the click must be inside the shape, not only on its line.
+        """
+        board_x, board_y = self.board.camera.to_board(event.x, event.y)
+        stroke_id = shape_at(self.board.objects.values(), board_x, board_y)
+        if stroke_id is None:
+            self.board.app.notify("Click inside a drawing to fill it")
+            return
+        stroke = self.board.objects[stroke_id]
+        before = {"content": stroke["content"], "color": stroke["color"]}
+        after = {"content": add_fill_mark(stroke["content"]), "color": self.board.pen_color}
+        if before != after:
+            self.board.actions.change([Changed(stroke_id, before, after)])
 
     def _erase_at(self, event) -> None:
         """Hide the drawing under the eraser. It is really deleted when the button is released."""

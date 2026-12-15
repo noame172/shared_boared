@@ -120,6 +120,21 @@ def object_at(objects, x: float, y: float, tolerance: float = 2.0):
     return None
 
 
+def shape_at(objects, x: float, y: float):
+    """The id of the topmost drawing whose closed shape contains the point, or None.
+
+    Unlike `stroke_at`, the point may be in the empty middle of a drawing (a circle you
+    drew with the pen counts as a shape even though nothing is painted inside yet).
+    """
+    for board_object in sorted(objects, key=lambda item: item["created"], reverse=True):  # newest first
+        if board_object["kind"] != "stroke":
+            continue
+        _, points = stroke_points(board_object)
+        if len(points) >= 3 and _is_inside_shape(x, y, points):
+            return board_object["id"]
+    return None
+
+
 def stroke_at(objects, x: float, y: float, tolerance: float = 4.0):
     """Like `object_at`, but only drawings count. Used by the eraser."""
     strokes = [board_object for board_object in objects if board_object["kind"] == "stroke"]
