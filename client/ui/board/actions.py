@@ -158,17 +158,27 @@ class BoardActions:
     def delete_selected(self) -> None:
         if self.board.editor.is_open or not self.board.selection:
             return  # while typing, the Delete key edits the text instead
+        self.delete_many(list(self.board.selection))  # a copy: the selection shrinks as we go
+
+    def delete_many(self, object_ids: list) -> None:
+        """Delete several objects. One undo step brings them all back."""
+        if not object_ids:
+            return
 
         def when_all_deleted(deleted_objects):
+            # The eraser hides objects before asking the server. If the server refused
+            # (for example, the object belongs to someone else), show it again.
+            for object_id in object_ids:
+                if object_id in self.board.objects:
+                    self.board.draw_object(object_id)
             if not deleted_objects:
                 return
             self.history.remember([Deleted(board_object) for board_object in deleted_objects])
             self.board.controls.update_buttons()
             count = len(deleted_objects)
-            message = "Note deleted" if count == 1 else f"{count} items deleted"
+            message = "Item deleted" if count == 1 else f"{count} items deleted"
             self.board.app.notify(message, action_label="Undo", on_action=self.undo)
 
-        object_ids = list(self.board.selection)  # a copy: the selection shrinks as we go
         replies = ReplyCollector(len(object_ids), when_all_deleted)
         for object_id in object_ids:
             self._send_delete(object_id, replies.add)

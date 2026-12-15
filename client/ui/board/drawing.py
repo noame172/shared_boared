@@ -11,7 +11,7 @@ import tkinter as tk
 
 from client.ui import theme
 from client.ui.board.camera import Camera
-from client.ui.board.geometry import bounding_box
+from client.ui.board.geometry import bounding_box, stroke_points
 
 # Tags
 BOARD = "world"  # everything that moves when you pan
@@ -87,6 +87,11 @@ def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera) -> None:
         canvas.create_line(x, y, x + width, y + height, fill=board_object["color"],
                            width=max(1.0, 3 * scale), capstyle="round", tags=tags)
         return  # lines have no text and no author label
+    if kind == "stroke":
+        pen_width, points = stroke_points(board_object)
+        screen_points = [camera.to_screen(point_x, point_y) for point_x, point_y in points]
+        draw_pen_line(canvas, screen_points, board_object["color"], pen_width * scale, tags)
+        return  # drawings have no text and no author label
     if kind == "text":
         canvas.create_text(x + 8 * scale, y + 6 * scale, anchor="nw", text=board_object["content"],
                            fill=board_object["color"], width=max(1, width - 16 * scale),
@@ -98,6 +103,21 @@ def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera) -> None:
     else:
         _draw_shape(canvas, board_object, x, y, width, height, scale, tags)
     _draw_author(canvas, board_object, x, y, width, height, scale, tags)
+
+
+def draw_pen_line(canvas: tk.Canvas, screen_points: list, color: str, thickness: float, tags) -> None:
+    """Draw a freehand line through the points. Used for finished drawings and for the
+    preview shown while the mouse button is still held down."""
+    thickness = max(1.0, thickness)
+    if len(screen_points) == 1:  # one click makes a dot
+        x, y = screen_points[0]
+        canvas.create_oval(x - thickness / 2, y - thickness / 2, x + thickness / 2, y + thickness / 2,
+                           fill=color, outline=color, tags=tags)
+    elif len(screen_points) >= 2:
+        flat_numbers = [number for point in screen_points for number in point]  # x1, y1, x2, y2, ...
+        # smooth=True rounds off the corners between points; "round" ends and joints look like ink.
+        canvas.create_line(*flat_numbers, fill=color, width=thickness, smooth=True,
+                           capstyle="round", joinstyle="round", tags=tags)
 
 
 def _draw_sticky(canvas, note, x, y, width, height, scale, tags) -> None:
@@ -149,6 +169,8 @@ def screen_box(board_object: dict, camera: Camera, padding: float = 0) -> tuple:
 
 def handle_positions(board_object: dict, camera: Camera) -> dict:
     """Where the round resize handles of a selected object are: name -> (x, y) on screen."""
+    if board_object["kind"] == "stroke":
+        return {}  # a drawing cannot be resized, only moved
     if board_object["kind"] == "line":
         start = camera.to_screen(board_object["x"], board_object["y"])
         end = camera.to_screen(board_object["x"] + board_object["w"], board_object["y"] + board_object["h"])

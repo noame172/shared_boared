@@ -11,8 +11,9 @@ from dataclasses import dataclass
 
 from client.ui import theme
 from client.ui.board import drawing
-from client.ui.board.geometry import bounding_box, object_at, resized
+from client.ui.board.geometry import KINDS_WITHOUT_TEXT, bounding_box, object_at, resized, stroke_at
 from client.ui.board.history import Changed
+from client.ui.board.pen import MIN_POINT_GAP, PEN_WIDTHS, keep_if_far_enough, stroke_fields
 from client.ui.widgets import tooltips
 
 GEOMETRY_FIELDS = ("x", "y", "w", "h")
@@ -66,6 +67,18 @@ class Selecting:
 class DrawingShape:
     """Dragging out a new rectangle, circle or line."""
     start_screen: tuple
+
+
+@dataclass
+class DrawingStroke:
+    """Drawing freehand with the pen."""
+    points: list  # board positions the mouse has passed through so far
+
+
+@dataclass
+class Erasing:
+    """Dragging the eraser over drawings."""
+    erased_ids: set  # drawings touched so far; they are deleted when the button is released
 
 
 class MouseController:
@@ -142,6 +155,11 @@ class MouseController:
             self._start_panning(event)
         elif tool == "select":
             self._press_with_select_tool(event)
+        elif tool == "pen":
+            self._start_stroke(event)
+        elif tool == "eraser":
+            self.drag = Erasing(set())
+            self._erase_at(event)
         elif tool in ("text", "sticky"):
             if not was_typing:  # otherwise this click only finishes the previous note
                 self._press_with_writing_tool(event, tool)
@@ -181,7 +199,7 @@ class MouseController:
         self.board.select_tool("select")
         # after_idle: open the box once Tk has finished handling this click, or the click
         # would immediately take the cursor away from it.
-        if object_id and self.board.objects[object_id]["kind"] != "line":
+        if object_id and self.board.objects[object_id]["kind"] not in KINDS_WITHOUT_TEXT:
             self.board.after_idle(lambda: self.board.editor.open_existing(object_id))
         else:
             self.board.after_idle(lambda: self.board.editor.open_new(tool, board_x, board_y))
@@ -195,7 +213,7 @@ class MouseController:
         self.drag = None  # the two clicks of a double click must not move anything
         if object_id is None:
             self.board.after_idle(lambda: self.board.editor.open_new("sticky", board_x, board_y))
-        elif self.board.objects[object_id]["kind"] != "line":
+        elif self.board.objects[object_id]["kind"] not in KINDS_WITHOUT_TEXT:
             self.board.after_idle(lambda: self.board.editor.open_existing(object_id))
 
     # ---- moving with the button held ----------------------------------------------------
@@ -212,6 +230,10 @@ class MouseController:
             self._drag_selection_box(drag, event)
         elif isinstance(drag, DrawingShape):
             self._drag_new_shape(drag, event)
+        elif isinstance(drag, DrawingStroke):
+            self._extend_stroke(drag, event)
+        elif isinstance(drag, Erasing):
+            self._erase_at(event)
 
     def _drag_objects(self, drag: Moving, event) -> None:
         start_x, start_y = drag.start_screen
@@ -281,6 +303,46 @@ class MouseController:
                                 max(start_y, event.y), theme.px(8), fill="", outline=theme.ACCENT,
                                 width=theme.px(1.5), tags=tags)
 
+    # ---- the pen and the eraser -----------------------------------------------------------
+    def _pen_width(self) -> float:
+        return PEN_WIDTHS[self.board.pen_size_index]
+
+    def _start_stroke(self, event) -> None:
+        first_point = self.board.camera.to_board(event.x, event.y)
+        self.drag = DrawingStroke([first_point])
+        self._show_stroke_preview(self.drag)
+
+    def _extend_stroke(self, drag: DrawingStroke, event) -> None:
+        new_point = self.board.camera.to_board(event.x, event.y)
+        # The gap is in board units, so zooming in lets us keep more detail.
+        if keep_if_far_enough(drag.points, new_point, MIN_POINT_GAP / self.board.camera.zoom):
+            self._show_stroke_preview(drag)
+
+    def _show_stroke_preview(self, drag: DrawingStroke) -> None:
+        """Show the line as it is so far. It is replaced by the real stroke on release."""
+        camera = self.board.camera
+        screen_points = [camera.to_screen(x, y) for x, y in drag.points]
+        ink = theme.SWATCHES[self.board.swatch_index].ink
+        self.board.canvas.delete(drawing.PREVIEW)
+        drawing.draw_pen_line(self.board.canvas, screen_points, ink, self._pen_width() * camera.scale,
+                              (drawing.BOARD, drawing.PREVIEW))
+
+    def _finish_stroke(self, drag: DrawingStroke) -> None:
+        ink = theme.SWATCHES[self.board.swatch_index].ink
+        self.board.actions.create([("stroke", stroke_fields(drag.points, self._pen_width(), ink))])
+
+    def _erase_at(self, event) -> None:
+        """Hide the drawing under the eraser. It is really deleted when the button is released."""
+        drag = self.drag
+        board_x, board_y = self.board.camera.to_board(event.x, event.y)
+        not_yet_erased = [item for item in self.board.objects.values() if item["id"] not in drag.erased_ids]
+        tolerance = 4 / self.board.camera.zoom  # a few pixels of slack, whatever the zoom
+        touched_id = stroke_at(not_yet_erased, board_x, board_y, tolerance)
+        if touched_id:
+            drag.erased_ids.add(touched_id)
+            self.board.canvas.itemconfigure(drawing.object_tag(touched_id), state="hidden")
+            self.board.draw_selection()
+
     # ---- releasing the button ------------------------------------------------------------
     def on_release(self, event) -> None:
         drag, self.drag = self.drag, None
@@ -293,6 +355,10 @@ class MouseController:
             self._finish_resizing(drag)
         elif isinstance(drag, DrawingShape):
             self._finish_shape(drag, event)
+        elif isinstance(drag, DrawingStroke):
+            self._finish_stroke(drag)
+        elif isinstance(drag, Erasing):
+            self.board.actions.delete_many(list(drag.erased_ids))
 
     def _finish_moving(self, drag: Moving) -> None:
         changes = []

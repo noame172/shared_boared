@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import math
 
+from common.models import ValidationError, parse_stroke
+
 MIN_SIZE = 24  # an object cannot be resized smaller than this
 ZOOM_MIN, ZOOM_MAX = 0.2, 3.0  # 20% to 300%
+# Kinds of object that cannot hold typed text (double-click and Enter do nothing on them).
+KINDS_WITHOUT_TEXT = ("line", "stroke")
 
 
 def bounding_box(board_object: dict) -> tuple:
@@ -38,8 +42,35 @@ def distance_to_segment(point_x, point_y, start_x, start_y, end_x, end_y) -> flo
     return math.hypot(point_x - closest_x, point_y - closest_y)
 
 
+def stroke_points(stroke: dict) -> tuple:
+    """A stroke's pen width and its points as BOARD positions: (width, [(x, y), ...]).
+
+    The saved points are measured from the stroke's x, y corner, so we add that back.
+    A damaged stroke gives a width of 1 and no points rather than crashing the screen.
+    """
+    try:
+        pen_width, offsets = parse_stroke(stroke["content"])
+    except ValidationError:
+        return 1.0, []
+    return pen_width, [(stroke["x"] + dx, stroke["y"] + dy) for dx, dy in offsets]
+
+
+def _touches_stroke(stroke: dict, x: float, y: float, tolerance: float) -> bool:
+    """Is the point close to any part of the drawn line?"""
+    pen_width, points = stroke_points(stroke)
+    reach = pen_width / 2 + tolerance  # half the line's thickness, plus some slack
+    if len(points) == 1:  # a single dot
+        return math.hypot(x - points[0][0], y - points[0][1]) <= reach
+    for (start_x, start_y), (end_x, end_y) in zip(points, points[1:]):  # each piece of the line
+        if distance_to_segment(x, y, start_x, start_y, end_x, end_y) <= reach:
+            return True
+    return False
+
+
 def _touches(board_object: dict, x: float, y: float, tolerance: float) -> bool:
     """Is the point on this object? `tolerance` makes thin things easier to click."""
+    if board_object["kind"] == "stroke":
+        return _touches_stroke(board_object, x, y, tolerance)
     if board_object["kind"] == "line":
         end_x = board_object["x"] + board_object["w"]
         end_y = board_object["y"] + board_object["h"]
@@ -67,6 +98,12 @@ def object_at(objects, x: float, y: float, tolerance: float = 2.0):
         if _touches(board_object, x, y, tolerance):
             return board_object["id"]
     return None
+
+
+def stroke_at(objects, x: float, y: float, tolerance: float = 4.0):
+    """Like `object_at`, but only drawings count. Used by the eraser."""
+    strokes = [board_object for board_object in objects if board_object["kind"] == "stroke"]
+    return object_at(strokes, x, y, tolerance)
 
 
 def resized(board_object: dict, handle: str, moved_x: float, moved_y: float) -> dict:

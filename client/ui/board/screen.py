@@ -53,6 +53,7 @@ class BoardFrame(tk.Frame):
         self.users: list = []  # names of the people here
         self.tool = "select"
         self.swatch_index = 0  # which colour in theme.SWATCHES is chosen
+        self.pen_size_index = 1  # which width in pen.PEN_WIDTHS the pen draws with (1 = medium)
         self.camera = Camera(theme.UI_SCALE)
         self._grid_image = None
         self._grid_made_for = None  # (width, height, spacing) of the current image
@@ -238,12 +239,20 @@ class BoardFrame(tk.Frame):
             cursor = over_object or "arrow"
         elif self.tool == "text":
             cursor = "xterm"  # the I-shaped text cursor
+        elif self.tool == "pen":
+            cursor = "pencil"
+        elif self.tool == "eraser":
+            cursor = "circle"
         else:
             cursor = "crosshair"
         try:
             self.canvas.config(cursor=cursor)
         except tk.TclError:  # the diagonal resize cursors exist only on Windows
             self.canvas.config(cursor="sizing")
+
+    def set_pen_size(self, index: int) -> None:
+        self.pen_size_index = index
+        self.controls.show_pen_sizes()
 
     def pick_color(self, index: int) -> None:
         """Choose a colour for new objects, and recolour the selected ones."""
@@ -254,7 +263,7 @@ class BoardFrame(tk.Frame):
         changes = []
         for object_id in self.selection:
             board_object = self.objects[object_id]
-            color = swatch.ink if board_object["kind"] in ("text", "line") else swatch.fill
+            color = swatch.ink if board_object["kind"] in ("text", "line", "stroke") else swatch.fill
             if board_object["color"] != color:
                 changes.append(Changed(object_id, {"color": board_object["color"]}, {"color": color}))
         self.actions.change(changes)

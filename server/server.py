@@ -22,6 +22,8 @@ from security import LoginThrottle, PasswordHasher, SecretsManager, validate_cre
 from server.ai import AIManager, AIResponseError
 from server.board import BoardManager, InviteRequired, LimitExceeded, NotFound, PermissionDenied, User
 from server.database import DatabaseManager, DuplicateError
+from server.folders import FolderManager
+from server.social import SocialManager
 
 log = logging.getLogger("board.server")
 
@@ -77,6 +79,20 @@ class ClientConnection(threading.Thread):
             "ai_analyze": self._handle_ai_analyze,
             "export_board": self._handle_export,
             "import_board": self._handle_import,
+            "list_folders": self._handle_list_folders,
+            "create_folder": self._handle_create_folder,
+            "rename_folder": self._handle_rename_folder,
+            "delete_folder": self._handle_delete_folder,
+            "move_board": self._handle_move_board,
+            "list_friends": self._handle_list_friends,
+            "add_friend": self._handle_add_friend,
+            "answer_friend": self._handle_answer_friend,
+            "remove_friend": self._handle_remove_friend,
+            "list_people": self._handle_list_people,
+            "invite_user": self._handle_invite_user,
+            "list_invitations": self._handle_list_invitations,
+            "accept_invitation": self._handle_accept_invitation,
+            "decline_invitation": self._handle_decline_invitation,
         }
 
     # ---- the life of a connection --------------------------------------------------------
@@ -117,6 +133,9 @@ class ClientConnection(threading.Thread):
     def _clean_up(self) -> None:
         board_id = self.board_id
         self._server.remove(self)
+        if self.user:
+            self._server.database.touch_last_seen(self.user.id)  # shown to friends as "last seen"
+            self._server.tell_friends_something_changed(self.user)
         try:
             self._socket.close()
         except OSError:
@@ -208,13 +227,16 @@ class ClientConnection(threading.Thread):
         self._server.login_throttle.succeeded(throttle_key)
         self.user = User(row["id"], row["username"])
         log.info("%s logged in as %s", self.name, self.user.username)
+        self._server.tell_friends_something_changed(self.user)  # they see us come online
         return {"username": self.user.username}
 
     # ---- boards -----------------------------------------------------------------------------
     def _handle_list_boards(self, message):
         boards = self._server.boards.list_boards()
+        folder_of_each_board = self._server.folders.folder_of_each_board(self.user)
         for board in boards:
             board["online"] = self._server.online_count(board["id"])
+            board["folder_id"] = folder_of_each_board.get(board["id"])  # None = not in a folder
         return {"boards": boards}
 
     def _handle_create_board(self, message):
@@ -251,6 +273,64 @@ class ClientConnection(threading.Thread):
         self.board_id = None
         if previous_board_id is not None:
             self._server.broadcast_presence(previous_board_id)
+
+    # ---- folders (each user's private way of sorting the board list) -------------------------
+    def _handle_list_folders(self, message):
+        return {"folders": self._server.folders.list_folders(self.user)}
+
+    def _handle_create_folder(self, message):
+        folder_id = self._server.folders.create_folder(self.user, message.get("name"), message.get("color"))
+        return {"folder_id": folder_id}
+
+    def _handle_rename_folder(self, message):
+        self._server.folders.rename_folder(self.user, message.get("folder_id"), message.get("name"))
+
+    def _handle_delete_folder(self, message):
+        self._server.folders.delete_folder(self.user, message.get("folder_id"))
+
+    def _handle_move_board(self, message):
+        self._server.folders.move_board(self.user, message.get("board_id"), message.get("folder_id"))
+
+    # ---- friends ------------------------------------------------------------------------------
+    def _handle_list_friends(self, message):
+        return self._server.social.friend_overview(self.user)
+
+    def _handle_add_friend(self, message):
+        result = self._server.social.send_friend_request(self.user, message.get("username"))
+        self._server.send_to_user(result["username"], {"type": "push", "event": "friends_changed"})
+        return result
+
+    def _handle_answer_friend(self, message):
+        accept = message.get("accept") is True
+        other_name = self._server.social.answer_friend_request(self.user, message.get("username"), accept)
+        self._server.send_to_user(other_name, {"type": "push", "event": "friends_changed"})
+
+    def _handle_remove_friend(self, message):
+        other_name = self._server.social.remove_friend(self.user, message.get("username"))
+        self._server.send_to_user(other_name, {"type": "push", "event": "friends_changed"})
+
+    # ---- inviting people to the board we are on ---------------------------------------------------
+    def _handle_list_people(self, message):
+        board_id = self._require_board()
+        return {"people": self._server.social.people_for_board(self.user, board_id, message.get("search"))}
+
+    def _handle_invite_user(self, message):
+        board_id = self._require_board()
+        invited = self._server.social.invite(self.user, board_id, message.get("username"))
+        # If they are online right now, they get a pop-up with a Join button.
+        self._server.send_to_user(invited["username"], {
+            "type": "push", "event": "invited", "board_id": board_id,
+            "board_name": invited["board_name"], "by": self.user.username})
+        return {"username": invited["username"]}
+
+    def _handle_list_invitations(self, message):
+        return {"invitations": self._server.social.invitations_for(self.user)}
+
+    def _handle_accept_invitation(self, message):
+        self._server.social.accept_invitation(self.user, message.get("board_id"))
+
+    def _handle_decline_invitation(self, message):
+        self._server.social.decline_invitation(self.user, message.get("board_id"))
 
     # ---- board objects: check, change, then tell everyone else -------------------------------
     def _handle_add_object(self, message):
@@ -301,6 +381,8 @@ class BoardServer:
         self.hasher = PasswordHasher(secrets.require("BOARD_PEPPER"))
         self.login_throttle = LoginThrottle()
         self.boards = BoardManager(database)
+        self.folders = FolderManager(database)
+        self.social = SocialManager(database, self.online_usernames)
         self.ai = AIManager()
         self.export_folder = Path(export_folder)
         self.tls_context = self._make_tls_context(certificate_file, key_file)
@@ -369,6 +451,24 @@ class BoardServer:
 
     def online_count(self, board_id: int) -> int:
         return len(self.users_on(board_id))
+
+    def online_usernames(self) -> set:
+        """Lowercase names of everyone logged in right now, whatever board they are on."""
+        with self._clients_lock:
+            return {client.user.username.lower() for client in self._clients if client.user}
+
+    def send_to_user(self, username: str, message: dict) -> None:
+        """Send a message to every window this user has open (nothing happens if they are offline)."""
+        with self._clients_lock:
+            windows = [client for client in self._clients
+                       if client.user and client.user.username.lower() == username.lower()]
+        for window in windows:
+            window.send(message)
+
+    def tell_friends_something_changed(self, user: User) -> None:
+        """Called when `user` comes online or goes offline, so their friends refresh their lists."""
+        for friend_name in self.social.friend_names(user):
+            self.send_to_user(friend_name, {"type": "push", "event": "friends_changed"})
 
     def broadcast(self, board_id: int, message: dict, skip: ClientConnection | None = None) -> None:
         """Send a message to everyone on a board, except `skip`."""

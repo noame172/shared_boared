@@ -1,7 +1,7 @@
 """The grid of board cards on the "Your boards" screen: drawing, mouse and keyboard.
 
 It only shows boards. When one is chosen it calls `on_open(board)`, and boards.py decides
-what to do.
+what to do. Dragging a card and right-clicking one are reported the same way.
 """
 from __future__ import annotations
 
@@ -13,13 +13,23 @@ CARD_WIDTH, CARD_HEIGHT = 264, 148
 HALF_GAP = 8  # space around each card (two neighbours make a 16 pixel gap)
 MAX_ANIMATED_CARDS = 12
 MAX_NAME_LENGTH = 26  # longer names are cut with "…"
+DRAG_START_DISTANCE = 8  # pixels the mouse must move with the button held before a click becomes a drag
 
 
 class BoardGrid(tk.Canvas):
-    def __init__(self, parent, my_username: str, on_open):
+    def __init__(self, parent, my_username: str, on_open, on_drag_move=None, on_drag_end=None,
+                 on_context_menu=None):
+        """The `on_...` values are functions provided by boards.py:
+        on_open(board), on_drag_move(board, screen_x, screen_y), on_drag_end(board, screen_x, screen_y),
+        on_context_menu(board, screen_x, screen_y). The last three may be left out."""
         super().__init__(parent, bg=theme.CANVAS, highlightthickness=0, takefocus=1)
         self.my_username = my_username
         self.on_open = on_open
+        self.on_drag_move = on_drag_move
+        self.on_drag_end = on_drag_end
+        self.on_context_menu = on_context_menu
+        self._press_origin = (0, 0)  # where on the screen the mouse button went down
+        self.dragged: int | None = None  # the card being dragged, once the mouse has moved far enough
         self.boards: list = []  # the boards being shown, in order
         self.empty_title = ""
         self.empty_hint = ""
@@ -33,7 +43,9 @@ class BoardGrid(tk.Canvas):
         self.bind("<Motion>", self._on_mouse_move)
         self.bind("<Leave>", lambda event: self._set_hovered(None))
         self.bind("<ButtonPress-1>", self._on_mouse_down)
+        self.bind("<B1-Motion>", self._on_mouse_drag)  # moving with the left button held
         self.bind("<ButtonRelease-1>", self._on_mouse_up)
+        self.bind("<Button-3>", self._on_right_click)
         self.bind("<MouseWheel>", self._on_wheel)  # Windows and macOS
         self.bind("<Button-4>", lambda event: self.yview_scroll(-1, "units"))  # Linux wheel up
         self.bind("<Button-5>", lambda event: self.yview_scroll(1, "units"))  # Linux wheel down
@@ -141,6 +153,11 @@ class BoardGrid(tk.Canvas):
         owner = "you" if board["owner"] == self.my_username else board["owner"]
         self.create_text(left, top + theme.px(78), anchor="nw", text=f"Owned by {owner}", font=theme.font(12),
                          fill=theme.TEXT_MUTED, tags=tag)
+        if board.get("folder_name"):  # shown when looking at "All boards", so you see where it is filed
+            self.create_text(left + theme.px(14), top + theme.px(104), anchor="nw", text=board["folder_name"],
+                             font=theme.font(12), fill=theme.TEXT_MUTED, tags=tag)
+            self.create_oval(left, top + theme.px(108), left + theme.px(8), top + theme.px(116),
+                             fill=board["folder_color"], outline="", tags=tag)
 
         if board["online"]:
             label = self.create_text(right, top + theme.px(18), anchor="e", text=f"{board['online']} online",
@@ -190,14 +207,38 @@ class BoardGrid(tk.Canvas):
     def _on_mouse_down(self, event) -> None:
         self.focus_set()
         self.pressed = self._card_at(event)
+        self.dragged = None
+        self._press_origin = (event.x_root, event.y_root)
         self._redraw_cards(self.pressed)
 
+    def _on_mouse_drag(self, event) -> None:
+        """A press that moves far enough stops being a click and becomes a drag."""
+        if self.pressed is None or not self.on_drag_move:
+            return
+        moved_x = event.x_root - self._press_origin[0]
+        moved_y = event.y_root - self._press_origin[1]
+        if self.dragged is None and abs(moved_x) + abs(moved_y) >= theme.px(DRAG_START_DISTANCE):
+            self.dragged = self.pressed
+            self.config(cursor="fleur")
+        if self.dragged is not None:
+            self.on_drag_move(self.boards[self.dragged], event.x_root, event.y_root)
+
     def _on_mouse_up(self, event) -> None:
-        pressed = self.pressed
+        pressed, dragged = self.pressed, self.dragged
         self.pressed = None
+        self.dragged = None
         self._redraw_cards(pressed)
-        if pressed is not None and self._card_at(event) == pressed:
+        if dragged is not None:  # the user was carrying the card, so do not open it
+            self.config(cursor="")
+            if self.on_drag_end:
+                self.on_drag_end(self.boards[dragged], event.x_root, event.y_root)
+        elif pressed is not None and self._card_at(event) == pressed:
             self.on_open(self.boards[pressed])
+
+    def _on_right_click(self, event) -> None:
+        index = self._card_at(event)
+        if index is not None and self.on_context_menu:
+            self.on_context_menu(self.boards[index], event.x_root, event.y_root)
 
     def _on_wheel(self, event) -> None:
         everything_visible = self.yview() == (0.0, 1.0)

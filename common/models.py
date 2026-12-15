@@ -1,4 +1,4 @@
-"""The things that can be put on a board: text, sticky notes, rectangles, circles and lines.
+"""The things that can be put on a board: text, sticky notes, shapes and freehand drawings.
 
 Class family:
 
@@ -6,6 +6,7 @@ Class family:
       TextObject       plain text
       StickyNote       a coloured note
       ShapeObject      a rectangle, circle or line
+      StrokeObject     a freehand drawing made with the pen
 
 Every value is checked when an object is created or changed, because the values arrive
 from the network and cannot be trusted. A bad value raises `ValidationError`.
@@ -33,6 +34,12 @@ MAX_CONTENT_LENGTH = 500  # characters of text in one object
 MAX_USERNAME_LENGTH = 32
 LATEST_TIMESTAMP = 4e9  # times are "seconds since 1970"; this is roughly the year 2096
 
+# A freehand stroke is a list of points, saved as text inside the object's `content`.
+MAX_STROKE_POINTS = 400
+MAX_STROKE_CONTENT_LENGTH = 8_000  # a full stroke is about 400 points x 11 characters
+MIN_PEN_WIDTH = 1
+MAX_PEN_WIDTH = 40
+
 # The only values a client is allowed to choose. Id, creator and times are set by the server.
 EDITABLE_FIELDS = ("x", "y", "w", "h", "content", "color")
 
@@ -49,6 +56,51 @@ def _require_number(name: str, value, lowest: float, highest: float) -> float:
     if is_not_a_number or not lowest <= value <= highest:
         raise ValidationError(f"{name} out of range [{lowest}, {highest}]")
     return float(value)
+
+
+def format_stroke(pen_width: float, points: list) -> str:
+    """Turn a pen width and a list of (dx, dy) points into the text saved in `content`.
+
+    Example: format_stroke(4, [(0, 0), (3, 5), (8, 6)]) gives "4|0,0;3,5;8,6".
+    The width comes first, then "|", then the points separated by ";".
+    Each point is measured from the object's x, y (its top-left corner), so moving the
+    object moves the whole drawing without having to change the points.
+    """
+    point_text = ";".join(f"{round(dx)},{round(dy)}" for dx, dy in points)
+    return f"{round(pen_width)}|{point_text}"
+
+
+def parse_stroke(content: str) -> tuple[float, list]:
+    """The opposite of `format_stroke`. Returns (pen width, [(dx, dy), ...]).
+
+    Raises ValidationError if the text is not a well-formed stroke. The text comes from
+    the network, so every part of it is checked.
+    """
+    if not isinstance(content, str) or len(content) > MAX_STROKE_CONTENT_LENGTH:
+        raise ValidationError("stroke data is too long")
+    width_text, separator, point_text = content.partition("|")  # split at the first "|"
+    if not separator:
+        raise ValidationError("stroke data must look like 4|0,0;3,5")
+
+    try:
+        pen_width = float(width_text)
+    except ValueError:
+        raise ValidationError("pen width must be a number") from None
+    _require_number("pen width", pen_width, MIN_PEN_WIDTH, MAX_PEN_WIDTH)
+
+    points = []
+    for pair_text in point_text.split(";"):
+        try:
+            dx_text, dy_text = pair_text.split(",")
+            dx, dy = float(dx_text), float(dy_text)
+        except ValueError:  # wrong number of parts, or a part that is not a number
+            raise ValidationError("stroke points must look like 3,5") from None
+        _require_number("stroke x", dx, -SIZE_LIMIT, SIZE_LIMIT)
+        _require_number("stroke y", dy, -SIZE_LIMIT, SIZE_LIMIT)
+        points.append((dx, dy))
+    if len(points) > MAX_STROKE_POINTS:
+        raise ValidationError(f"a stroke can have at most {MAX_STROKE_POINTS} points")
+    return pen_width, points
 
 
 class BoardObject(ABC):
@@ -332,3 +384,27 @@ class ShapeObject(BoardObject):
         if self.content:
             return f'{self._shape} shape labelled "{self.content}"'
         return f"{self._shape} shape"
+
+
+@register_kinds("stroke")
+class StrokeObject(BoardObject):
+    """A freehand drawing. `content` holds the pen width and points (see `format_stroke`);
+    x, y, w, h are the box around the drawing, which is what gets selected and moved."""
+
+    DEFAULT_COLOR = "#2a52c9"
+    DEFAULT_SIZE = (1.0, 1.0)
+
+    @property
+    def kind(self) -> str:
+        return "stroke"
+
+    @staticmethod
+    def _check_content(content) -> str:
+        parse_stroke(content)  # raises ValidationError if the stroke is bad
+        return content
+
+    def _check_size(self, w, h):
+        return self._check_positive_size(w, h)
+
+    def describe(self) -> str:
+        return "freehand drawing"

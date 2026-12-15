@@ -215,8 +215,112 @@ def check_export_and_import(clients: dict, export_folder: Path) -> None:
     check("backup re-imported into a new board", response["ok"] and response["imported"] == 50)
 
 
+def check_folders(clients: dict) -> None:
+    print("\n7. Folders (private to each user)")
+    alice, bob = clients["alice"], clients["bob"]
+    some_board_id = alice.request_sync("list_boards")["boards"][0]["id"]
+
+    folder_id = alice.request_sync("create_folder", name="Work", color="#3158e0")["folder_id"]
+    check("folder created and listed", [f["name"] for f in alice.request_sync("list_folders")["folders"]] == ["Work"])
+    check("another user sees no folders", bob.request_sync("list_folders")["folders"] == [])
+    response = alice.request_sync("create_folder", name="work", color="#3158e0")
+    check("same folder name twice is refused", not response["ok"] and response["code"] == "duplicateerror")
+    response = alice.request_sync("create_folder", name="Bad colour", color="blue")
+    check("invalid folder colour refused", not response["ok"])
+
+    alice.request_sync("move_board", board_id=some_board_id, folder_id=folder_id)
+    folders_by_board = {b["id"]: b["folder_id"] for b in alice.request_sync("list_boards")["boards"]}
+    check("board moved into the folder", folders_by_board[some_board_id] == folder_id)
+    bobs_view = {b["id"]: b["folder_id"] for b in bob.request_sync("list_boards")["boards"]}
+    check("the move is invisible to other users", bobs_view[some_board_id] is None)
+    response = bob.request_sync("move_board", board_id=some_board_id, folder_id=folder_id)
+    check("cannot use someone else's folder", not response["ok"] and response["code"] == "forbidden")
+
+    alice.request_sync("delete_folder", folder_id=folder_id)
+    folders_by_board = {b["id"]: b["folder_id"] for b in alice.request_sync("list_boards")["boards"]}
+    check("deleting a folder keeps its boards", folders_by_board[some_board_id] is None
+          and len(folders_by_board) >= 2)
+
+
+def check_friends_and_invitations(port: int, clients: dict, received: dict) -> None:
+    print("\n8. Friends and invitations")
+    alice, bob, carol = clients["alice"], clients["bob"], clients["carol"]
+
+    response = alice.request_sync("add_friend", username="alice")
+    check("cannot add yourself", not response["ok"])
+    response = alice.request_sync("add_friend", username="nobody-here")
+    check("unknown user refused", not response["ok"] and response["code"] == "not_found")
+
+    alice.request_sync("add_friend", username="bob")
+    wait_for_pushes()
+    check("bob is told about the request",
+          any(m.get("event") == "friends_changed" for m in received["bob"]))
+    check("request is waiting for bob", bob.request_sync("list_friends")["incoming"] == ["alice"])
+    response = alice.request_sync("answer_friend", username="bob", accept=True)
+    check("only the receiver can answer a request", not response["ok"])
+    bob.request_sync("answer_friend", username="alice", accept=True)
+    friends = alice.request_sync("list_friends")["friends"]
+    check("accepting makes them friends, bob shown online",
+          [(f["username"], f["online"]) for f in friends] == [("bob", True)])
+
+    # dave is a friend who is offline; erin is a stranger who is offline.
+    dave = connect_and_log_in(port, "dave", [])
+    alice.request_sync("add_friend", username="dave")
+    dave.request_sync("answer_friend", username="alice", accept=True)
+    dave.close()
+    connect_and_log_in(port, "erin", []).close()
+    time.sleep(0.5)  # the server needs a moment to notice they left
+
+    board_id = alice.request_sync("create_board", name="Invite test")["board_id"]
+    alice.request_sync("join_board", board_id=board_id)
+    people = alice.request_sync("list_people")["people"]
+    names = [person["username"] for person in people]
+    check("invite list: friends online, friends offline, others online, others offline",
+          names == ["bob", "dave", "carol", "erin"], str(names))
+    check("offline people have a last-seen time",
+          all(p["last_seen"] for p in people if p["username"] in ("dave", "erin")))
+    check("search narrows the list", [p["username"] for p in alice.request_sync("list_people", search="ar")["people"]] == ["carol"])
+    response = bob.request_sync("list_people")
+    check("only the owner can see the invite list", not response["ok"] and response["code"] == "forbidden")
+
+    response = alice.request_sync("invite_user", username="carol")
+    wait_for_pushes()
+    pushes = [m for m in received["carol"] if m.get("event") == "invited"]
+    check("online person gets the invitation at once", response["ok"] and pushes and pushes[-1]["board_name"] == "Invite test")
+    check("invitation is listed for carol",
+          [i["board_name"] for i in carol.request_sync("list_invitations")["invitations"]] == ["Invite test"])
+    response = carol.request_sync("join_board", board_id=board_id)
+    check("joining needs the invitation to be accepted first", not response["ok"])
+    carol.request_sync("accept_invitation", board_id=board_id)
+    response = carol.request_sync("join_board", board_id=board_id)
+    check("accepting lets carol in without the invite code", response["ok"] and response["role"] == "editor")
+    response = alice.request_sync("invite_user", username="carol")
+    check("cannot invite someone who is already a member", not response["ok"])
+    response = alice.request_sync("invite_user", username="erin")
+    check("offline people can be invited too", response["ok"])
+    carol.request_sync("leave_board")
+
+    alice.request_sync("remove_friend", username="bob")
+    check("removing a friend works", [f["username"] for f in alice.request_sync("list_friends")["friends"]] == ["dave"])
+
+
+def check_drawing(clients: dict) -> None:
+    print("\n9. Freehand drawing")
+    alice = clients["alice"]  # still on the "Invite test" board
+    good = {"x": 10, "y": 10, "w": 30, "h": 12, "content": "4|0,0;10,5;30,12"}
+    response = alice.request_sync("obj_add", kind="stroke", fields=good)
+    check("a stroke is accepted", response["ok"])
+    for label, content in (("no pen width", "0,0;3,3"), ("text instead of numbers", "4|a,b"),
+                           ("too many points", "4|" + ";".join(["1,1"] * 401)), ("pen too wide", "99|1,1")):
+        response = alice.request_sync("obj_add", kind="stroke", fields=dict(good, content=content))
+        check(f"bad stroke refused: {label}", not response["ok"] and response["code"] == "invalid")
+    stroke_id = alice.request_sync("obj_add", kind="stroke", fields=good)["object"]["id"]
+    response = alice.request_sync("obj_update", id=stroke_id, fields={"x": 200, "y": 50})
+    check("a stroke can be moved", response["ok"] and response["object"]["x"] == 200)
+
+
 def check_data_is_saved(server: BoardServer, database_file: Path, board_id: int) -> None:
-    print("\n7. Persistence")
+    print("\n10. Persistence")
     server.shutdown()
     reopened = DatabaseManager(database_file)
     check("data survives a server restart", len(reopened.load_objects(board_id)) == 124)
@@ -247,6 +351,9 @@ def main() -> int:
     check_permissions_and_bad_input(port, clients, sticky)
     check_ai(clients)
     check_export_and_import(clients, export_folder)
+    check_folders(clients)
+    check_friends_and_invitations(port, clients, received)
+    check_drawing(clients)
     check_data_is_saved(server, database_file, board_id)
 
     print(f"\n{sum(results)}/{len(results)} checks passed")

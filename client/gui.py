@@ -45,6 +45,9 @@ class App(tk.Tk):
         self.current_screen: tk.Frame | None = None
         self.board_screen: BoardFrame | None = None  # set only while a board is open
         self.toasts = Toasts(self)
+        # Functions to call when the friends list may have changed (a friend came online, a
+        # request arrived...). Panels add themselves here while they exist.
+        self.friends_listeners: list = []
 
         self._create_network_client()
         self.show(LoginFrame(self))
@@ -105,10 +108,48 @@ class App(tk.Tk):
         capitalized = text[:1].upper() + text[1:]
         self.toasts.show(capitalized, is_error=True, duration_ms=3800)
 
+    def add_friends_listener(self, callback) -> None:
+        self.friends_listeners.append(callback)
+
+    def remove_friends_listener(self, callback) -> None:
+        if callback in self.friends_listeners:
+            self.friends_listeners.remove(callback)
+
     def _on_push(self, message: dict) -> None:
         """The server told us something we did not ask for."""
-        if self.board_screen is not None:
+        event = message.get("event")
+        if event == "friends_changed":
+            for callback in list(self.friends_listeners):  # a copy: listeners may remove themselves
+                callback()
+        elif event == "invited":
+            self._show_invitation(message)
+        elif self.board_screen is not None:
             self.board_screen.handle_push(message)
+
+    # ---- invitations -------------------------------------------------------------------
+    def _show_invitation(self, message: dict) -> None:
+        """Someone invited us to a board. Show a pop-up that can accept it straight away."""
+        board_id = message["board_id"]
+        self.notify(f"{message['by']} invited you to {message['board_name']}", action_label="Join",
+                    on_action=lambda: self.accept_invitation(board_id), duration_ms=15000)
+        if isinstance(self.current_screen, BoardsFrame):
+            self.current_screen.refresh_invitations()  # it also appears in the list on that screen
+
+    def accept_invitation(self, board_id: int) -> None:
+        """Accept an invitation and open the board."""
+        def on_accepted(response):
+            if not response["ok"]:
+                self.show_error(response["error"])
+                return
+            self.network.request("join_board", on_joined, board_id=board_id)
+
+        def on_joined(response):
+            if response["ok"]:
+                self.open_board(response)
+            else:
+                self.show_error(response["error"])
+
+        self.network.request("accept_invitation", on_accepted, board_id=board_id)
 
     def _on_disconnect(self) -> None:
         self.show(LoginFrame(self))

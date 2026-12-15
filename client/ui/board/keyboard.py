@@ -7,10 +7,11 @@ from __future__ import annotations
 import sys
 import tkinter as tk
 
+from client.ui.board.geometry import KINDS_WITHOUT_TEXT
 from client.ui.board.history import Changed
 from client.ui.popups import Dialog
 
-TOOL_KEYS = {"v": "select", "h": "hand", "t": "text", "n": "sticky", "s": "sticky", "r": "rect",
+TOOL_KEYS = {"v": "select", "h": "hand", "p": "pen", "e": "eraser", "t": "text", "n": "sticky", "s": "sticky", "r": "rect",
              "o": "circle", "l": "line"}
 ARROW_DIRECTIONS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
 NUDGE_STEP = 1
@@ -99,7 +100,7 @@ class KeyboardShortcuts:
         if len(self.board.selection) != 1:
             return None
         object_id = next(iter(self.board.selection))
-        if self.board.objects[object_id]["kind"] == "line":
+        if self.board.objects[object_id]["kind"] in KINDS_WITHOUT_TEXT:
             return None
         self.board.editor.open_existing(object_id)
         return "break"  # otherwise the Enter would also type a new line in the box

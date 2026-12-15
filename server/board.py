@@ -12,7 +12,7 @@ from common.models import EDITABLE_FIELDS, BoardObject, ValidationError
 from security import LoginThrottle
 from server.database import DatabaseManager
 
-MAX_OBJECTS_PER_BOARD = 500
+MAX_OBJECTS_PER_BOARD = 1000  # drawings can add many small objects
 MAX_OBJECTS_PER_IMPORT = 200
 MAX_BOARD_NAME_LENGTH = 40
 MAX_INVITE_INPUT_LENGTH = 32

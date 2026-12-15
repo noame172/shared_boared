@@ -55,7 +55,8 @@ class OfflineHeuristicProvider(LLMProvider):
     # Very common words that say nothing about the topic.
     IGNORED_WORDS = set("the a an and or of to in on for with is are be this that it we our your at by from as".split())
     GROUP_NAMES = {"sticky": "Sticky notes", "text": "Text labels", "rect": "Boxes",
-                   "circle": "Circles", "line": "Connectors"}
+                   "circle": "Circles", "line": "Connectors",
+                   "stroke": "Drawings"}
 
     def complete(self, system_prompt: str, prompt: str) -> str:
         # The board data is the JSON that starts at the first "{" of the prompt.

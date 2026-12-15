@@ -12,13 +12,17 @@ import tkinter as tk
 from client.ui import graphics, theme
 from client.ui.board import sharing
 from client.ui.board.assistant import DRAWER_WIDTH
+from client.ui.board.pen import PEN_WIDTHS
 from client.ui.widgets import Button, Card, tooltips
 
 # The toolbar, in order: (tool name, tooltip). The name is also the icon name.
-TOOLS = [("select", "Select  (V)"), ("hand", "Pan  (H or hold Space)"), ("text", "Text  (T)"),
+TOOLS = [("select", "Select  (V)"), ("hand", "Pan  (H or hold Space)"), ("pen", "Pen  (P)"),
+         ("eraser", "Eraser  (E)"), ("text", "Text  (T)"),
          ("sticky", "Sticky note  (N)"), ("rect", "Rectangle  (R)"), ("circle", "Ellipse  (O)"),
          ("line", "Line  (L)")]
 SWATCH_SPACING = 26
+PEN_SIZE_SPACING = 34  # distance between the three pen size choices
+PEN_SIZE_DOTS = (6, 10, 16)  # how big each choice is drawn (the real pen widths are in pen.py)
 MAX_AVATARS = 4  # more people than this are shown as "+2"
 EDGE_MARGIN = 14  # distance of the panels from the window edges
 ZOOM_STEP = 1.2
@@ -31,6 +35,7 @@ class FloatingControls:
         self.share_card = self._build_share_panel()
         self.tool_card = self._build_toolbar()
         self.zoom_card = self._build_zoom_panel()
+        self.pen_card = self._build_pen_sizes_panel()  # only shown while the pen is chosen
 
     @staticmethod
     def _floating_card(parent, padding: int, radius: int) -> Card:
@@ -105,6 +110,17 @@ class FloatingControls:
                command=self.board.fit).pack(side="left")
         return card
 
+    def _build_pen_sizes_panel(self) -> Card:
+        """A small panel above the toolbar for choosing how thick the pen is."""
+        card = self._floating_card(self.board, 6, 12)
+        tk.Label(card.body, text="Pen size", font=theme.font(12), bg=theme.SURFACE,
+                 fg=theme.TEXT_MUTED).pack(side="left", padx=(theme.px(8), theme.px(4)))
+        self.pen_canvas = tk.Canvas(card.body, width=theme.px(PEN_SIZE_SPACING * len(PEN_WIDTHS)),
+                                    height=theme.px(32), bg=theme.SURFACE, highlightthickness=0, cursor="hand2")
+        self.pen_canvas.pack(side="left")
+        self.pen_canvas.bind("<Button-1>", self._on_pen_size_click)
+        return card
+
     @staticmethod
     def _add_divider(parent) -> None:
         tk.Frame(parent, bg=theme.BORDER, width=theme.px(1), height=theme.px(22)).pack(side="left", padx=theme.px(7))
@@ -135,14 +151,21 @@ class FloatingControls:
         self.zoom_card.place(x=usable_width - margin, y=height - margin - zoom_lift, anchor="se")
 
         # Pop-up messages must appear above the toolbar (the value is in unscaled pixels).
+        if self.board.tool == "pen":
+            self.pen_card.place(x=tools_center, y=height - margin - tools_height - theme.px(8), anchor="s")
+        else:
+            self.pen_card.place_forget()
+
         self.board.app.toasts.bottom_gap = round((tools_height + margin) / theme.UI_SCALE) + 4
-        for card in (self.title_card, self.share_card, self.tool_card, self.zoom_card):
+        for card in (self.title_card, self.share_card, self.tool_card, self.zoom_card, self.pen_card):
             tk.Misc.tkraise(card)
 
     # ---- keeping the panels up to date --------------------------------------------------
     def highlight_tool(self, tool: str) -> None:
         for name, button in self.tool_buttons.items():
             button.change(selected=name == tool)
+        self.show_pen_sizes()
+        self.layout()  # the pen size panel appears or disappears
 
     def update_buttons(self) -> None:
         """Grey out the buttons that would do nothing right now."""
@@ -155,6 +178,30 @@ class FloatingControls:
 
     def show_zoom(self, zoom: float) -> None:
         self.zoom_button.change(text=f"{round(zoom * 100)}%")
+
+    def show_pen_sizes(self) -> None:
+        """Draw the three pen size choices, with a ring around the chosen one."""
+        canvas = self.pen_canvas
+        canvas.delete("all")
+        canvas.images = []  # keeps the images alive
+        spacing, middle_y = theme.px(PEN_SIZE_SPACING), theme.px(16)
+        ink = theme.SWATCHES[self.board.swatch_index].ink
+        for index, diameter in enumerate(PEN_SIZE_DOTS):
+            center_x = index * spacing + spacing // 2
+            if index == self.board.pen_size_index:
+                ring = graphics.rounded_rectangle(theme.px(28), theme.px(28), theme.px(14), theme.ACCENT_SOFT,
+                                                  theme.SURFACE)
+                canvas.create_image(center_x, middle_y, image=ring)
+                canvas.images.append(ring)
+            size = theme.px(diameter)
+            dot = graphics.rounded_rectangle(size, size, size // 2, ink, theme.ACCENT_SOFT
+                                             if index == self.board.pen_size_index else theme.SURFACE)
+            canvas.create_image(center_x, middle_y, image=dot)
+            canvas.images.append(dot)
+
+    def _on_pen_size_click(self, event) -> None:
+        index = event.x // theme.px(PEN_SIZE_SPACING)
+        self.board.set_pen_size(min(len(PEN_WIDTHS) - 1, index))
 
     def paint_swatches(self) -> None:
         canvas = self.swatch_canvas
@@ -177,6 +224,7 @@ class FloatingControls:
     def _on_swatch_click(self, event) -> None:
         index = event.x // theme.px(SWATCH_SPACING)
         self.board.pick_color(min(len(theme.SWATCHES) - 1, index))
+        self.show_pen_sizes()  # the pen sizes are drawn in the chosen colour
 
     def show_users(self, names: list) -> None:
         """Draw one overlapping circle per person, yourself first."""

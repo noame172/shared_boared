@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS users(
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- "Dan" and "dan" are the same user
     salt BLOB NOT NULL,                             -- see security.py
     pw_hash BLOB NOT NULL,
-    created REAL NOT NULL DEFAULT (strftime('%s','now'))
+    created REAL NOT NULL DEFAULT (strftime('%s','now')),
+    last_seen REAL                                  -- when the user last disconnected (NULL = never)
 );
 CREATE TABLE IF NOT EXISTS boards(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,6 +42,37 @@ CREATE TABLE IF NOT EXISTS permissions(
     board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')),
     PRIMARY KEY(user_id, board_id)
+);
+-- A folder is private to the user who made it: it is only a way to sort their own board list.
+CREATE TABLE IF NOT EXISTS folders(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    color TEXT NOT NULL,
+    UNIQUE(owner_id, name)
+);
+-- Which folder a user put a board in. No row means "Unfiled". Deleting a folder deletes its
+-- rows here (ON DELETE CASCADE), which moves its boards back to "Unfiled".
+CREATE TABLE IF NOT EXISTS board_folders(
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    PRIMARY KEY(user_id, board_id)
+);
+-- One row per friendship. 'pending' = the requester asked and the other person has not
+-- answered yet; 'accepted' = they are friends (in both directions).
+CREATE TABLE IF NOT EXISTS friendships(
+    requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    addressee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('pending','accepted')),
+    PRIMARY KEY(requester_id, addressee_id)
+);
+-- A board owner asked a person to join. Removed when the person accepts or declines.
+CREATE TABLE IF NOT EXISTS invitations(
+    board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY(board_id, to_user_id)
 );
 """
 
@@ -81,7 +113,11 @@ class DatabaseManager:
             self._upgrade_old_database()
 
     def _upgrade_old_database(self) -> None:
-        """Databases made before invite codes existed need the column added and filled."""
+        """Databases made by older versions of the app need the newer columns added."""
+        user_columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(users)")}
+        if "last_seen" not in user_columns:
+            self._connection.execute("ALTER TABLE users ADD COLUMN last_seen REAL")
+
         columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(boards)")}
         if "invite_code" not in columns:
             self._connection.execute("ALTER TABLE boards ADD COLUMN invite_code TEXT")
@@ -194,3 +230,119 @@ class DatabaseManager:
 
     def delete_object(self, board_id: int, object_id: str) -> None:
         self._write("DELETE FROM board_objects WHERE id=? AND board_id=?", (object_id, board_id))
+
+    # ---- folders -----------------------------------------------------------------------------
+    def create_folder(self, owner_id: int, name: str, color: str) -> int:
+        try:
+            cursor = self._write("INSERT INTO folders(owner_id, name, color) VALUES(?,?,?)",
+                                 (owner_id, name, color))
+        except sqlite3.IntegrityError as error:  # the user already has a folder with this name
+            raise DuplicateError("you already have a folder with that name") from error
+        return cursor.lastrowid
+
+    def list_folders(self, owner_id: int):
+        return self._read_all("SELECT id, name, color FROM folders WHERE owner_id=? ORDER BY name",
+                              (owner_id,))
+
+    def get_folder(self, folder_id: int):
+        return self._read_one("SELECT id, owner_id, name, color FROM folders WHERE id=?", (folder_id,))
+
+    def count_folders(self, owner_id: int) -> int:
+        return self._read_one("SELECT COUNT(*) AS total FROM folders WHERE owner_id=?", (owner_id,))["total"]
+
+    def rename_folder(self, folder_id: int, name: str) -> None:
+        try:
+            self._write("UPDATE folders SET name=? WHERE id=?", (name, folder_id))
+        except sqlite3.IntegrityError as error:
+            raise DuplicateError("you already have a folder with that name") from error
+
+    def delete_folder(self, folder_id: int) -> None:
+        self._write("DELETE FROM folders WHERE id=?", (folder_id,))
+
+    def set_board_folder(self, user_id: int, board_id: int, folder_id: int | None) -> None:
+        """Put a board in a folder for this user. `folder_id` None means "Unfiled"."""
+        if folder_id is None:
+            self._write("DELETE FROM board_folders WHERE user_id=? AND board_id=?", (user_id, board_id))
+            return
+        self._write("INSERT INTO board_folders(user_id, board_id, folder_id) VALUES(?,?,?) "
+                    "ON CONFLICT(user_id, board_id) DO UPDATE SET folder_id=excluded.folder_id",
+                    (user_id, board_id, folder_id))
+
+    def folder_of_each_board(self, user_id: int) -> dict:
+        """Returns {board id: folder id} for the boards this user has filed."""
+        rows = self._read_all("SELECT board_id, folder_id FROM board_folders WHERE user_id=?", (user_id,))
+        return {row["board_id"]: row["folder_id"] for row in rows}
+
+    # ---- people -------------------------------------------------------------------------------
+    def find_users(self, name_part: str, except_user_id: int, limit: int):
+        """Users whose name contains `name_part` (an empty text matches everyone)."""
+        # In a LIKE pattern "%" and "_" are wildcards, so a typed "%" must be escaped to
+        # mean a plain percent sign. ESCAPE tells SQLite which character does the escaping.
+        escaped = name_part.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return self._read_all("SELECT id, username, last_seen FROM users "
+                              "WHERE id != ? AND username LIKE ? ESCAPE '\\' ORDER BY username LIMIT ?",
+                              (except_user_id, f"%{escaped}%", limit))
+
+    def get_username(self, user_id: int) -> str | None:
+        row = self._read_one("SELECT username FROM users WHERE id=?", (user_id,))
+        return row["username"] if row else None
+
+    def touch_last_seen(self, user_id: int) -> None:
+        self._write("UPDATE users SET last_seen=strftime('%s','now') WHERE id=?", (user_id,))
+
+    # ---- friends ------------------------------------------------------------------------------
+    def get_friendship(self, user_id: int, other_id: int):
+        """The friendship row between two users, whichever of them asked first (or None)."""
+        return self._read_one("SELECT requester_id, addressee_id, status FROM friendships "
+                              "WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)",
+                              (user_id, other_id, other_id, user_id))
+
+    def create_friend_request(self, requester_id: int, addressee_id: int) -> None:
+        self._write("INSERT INTO friendships(requester_id, addressee_id, status) VALUES(?,?,'pending')",
+                    (requester_id, addressee_id))
+
+    def accept_friend_request(self, requester_id: int, addressee_id: int) -> None:
+        self._write("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?",
+                    (requester_id, addressee_id))
+
+    def delete_friendship(self, user_id: int, other_id: int) -> None:
+        """Removes a friendship or a request, whichever direction it was made in."""
+        self._write("DELETE FROM friendships WHERE (requester_id=? AND addressee_id=?) "
+                    "OR (requester_id=? AND addressee_id=?)", (user_id, other_id, other_id, user_id))
+
+    def list_friendships(self, user_id: int):
+        """Every friendship and request this user is part of, with both usernames."""
+        return self._read_all(
+            "SELECT f.requester_id, f.addressee_id, f.status, "
+            "       requester.username AS requester, addressee.username AS addressee, "
+            "       requester.last_seen AS requester_last_seen, addressee.last_seen AS addressee_last_seen "
+            "FROM friendships f "
+            "JOIN users requester ON requester.id = f.requester_id "
+            "JOIN users addressee ON addressee.id = f.addressee_id "
+            "WHERE f.requester_id=? OR f.addressee_id=?", (user_id, user_id))
+
+    # ---- invitations -------------------------------------------------------------------------
+    def create_invitation(self, board_id: int, from_user_id: int, to_user_id: int) -> None:
+        # Inviting the same person twice just keeps the one invitation.
+        self._write("INSERT INTO invitations(board_id, from_user_id, to_user_id) VALUES(?,?,?) "
+                    "ON CONFLICT(board_id, to_user_id) DO UPDATE SET from_user_id=excluded.from_user_id",
+                    (board_id, from_user_id, to_user_id))
+
+    def list_invitations(self, to_user_id: int):
+        return self._read_all("SELECT i.board_id, b.name AS board_name, u.username AS invited_by "
+                              "FROM invitations i JOIN boards b ON b.id = i.board_id "
+                              "JOIN users u ON u.id = i.from_user_id WHERE i.to_user_id=? ORDER BY b.name",
+                              (to_user_id,))
+
+    def invited_user_ids(self, board_id: int) -> set:
+        rows = self._read_all("SELECT to_user_id FROM invitations WHERE board_id=?", (board_id,))
+        return {row["to_user_id"] for row in rows}
+
+    def delete_invitation(self, board_id: int, to_user_id: int) -> bool:
+        """Returns True if there was an invitation to delete."""
+        cursor = self._write("DELETE FROM invitations WHERE board_id=? AND to_user_id=?", (board_id, to_user_id))
+        return cursor.rowcount > 0
+
+    def member_user_ids(self, board_id: int) -> set:
+        rows = self._read_all("SELECT user_id FROM permissions WHERE board_id=?", (board_id,))
+        return {row["user_id"] for row in rows}
