@@ -12,6 +12,7 @@ import tkinter as tk
 from client.ui import theme
 from client.ui.board.camera import Camera
 from client.ui.board.geometry import bounding_box, stroke_points
+from common.models import stroke_is_filled
 
 # Tags
 BOARD = "world"  # everything that moves when you pan
@@ -90,7 +91,8 @@ def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera) -> None:
     if kind == "stroke":
         pen_width, points = stroke_points(board_object)
         screen_points = [camera.to_screen(point_x, point_y) for point_x, point_y in points]
-        draw_pen_line(canvas, screen_points, board_object["color"], pen_width * scale, tags)
+        draw_pen_line(canvas, screen_points, board_object["color"], pen_width * scale, tags,
+                      filled=stroke_is_filled(board_object["content"]))
         return  # drawings have no text and no author label
     if kind == "text":
         canvas.create_text(x + 8 * scale, y + 6 * scale, anchor="nw", text=board_object["content"],
@@ -105,11 +107,18 @@ def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera) -> None:
     _draw_author(canvas, board_object, x, y, width, height, scale, tags)
 
 
-def draw_pen_line(canvas: tk.Canvas, screen_points: list, color: str, thickness: float, tags) -> None:
+def draw_pen_line(canvas: tk.Canvas, screen_points: list, color: str, thickness: float, tags,
+                  filled: bool = False) -> None:
     """Draw a freehand line through the points. Used for finished drawings and for the
-    preview shown while the mouse button is still held down."""
+    preview shown while the mouse button is still held down.
+
+    `filled` closes the shape (the end joins the start) and paints the inside."""
     thickness = max(1.0, thickness)
-    if len(screen_points) == 1:  # one click makes a dot
+    if filled and len(screen_points) >= 3:
+        flat_numbers = [number for point in screen_points for number in point]
+        canvas.create_polygon(*flat_numbers, fill=color, outline=color, width=thickness, smooth=True,
+                              joinstyle="round", tags=tags)
+    elif len(screen_points) == 1:  # one click makes a dot
         x, y = screen_points[0]
         canvas.create_oval(x - thickness / 2, y - thickness / 2, x + thickness / 2, y + thickness / 2,
                            fill=color, outline=color, tags=tags)

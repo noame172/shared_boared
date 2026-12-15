@@ -58,7 +58,17 @@ def _require_number(name: str, value, lowest: float, highest: float) -> float:
     return float(value)
 
 
-def format_stroke(pen_width: float, points: list) -> str:
+# A filled drawing has this letter after the pen width ("4f|..."). The shape is closed
+# (the last point joins the first) and the inside is painted with the drawing's colour.
+FILLED_MARK = "f"
+
+
+def stroke_is_filled(content: str) -> bool:
+    """Is this stroke a filled shape? Works on the saved text, without checking the rest."""
+    return isinstance(content, str) and content.partition("|")[0].endswith(FILLED_MARK)
+
+
+def format_stroke(pen_width: float, points: list, filled: bool = False) -> str:
     """Turn a pen width and a list of (dx, dy) points into the text saved in `content`.
 
     Example: format_stroke(4, [(0, 0), (3, 5), (8, 6)]) gives "4|0,0;3,5;8,6".
@@ -67,7 +77,7 @@ def format_stroke(pen_width: float, points: list) -> str:
     object moves the whole drawing without having to change the points.
     """
     point_text = ";".join(f"{round(dx)},{round(dy)}" for dx, dy in points)
-    return f"{round(pen_width)}|{point_text}"
+    return f"{round(pen_width)}{FILLED_MARK if filled else ''}|{point_text}"
 
 
 def parse_stroke(content: str) -> tuple[float, list]:
@@ -82,6 +92,8 @@ def parse_stroke(content: str) -> tuple[float, list]:
     if not separator:
         raise ValidationError("stroke data must look like 4|0,0;3,5")
 
+    if width_text.endswith(FILLED_MARK):
+        width_text = width_text[:-1]  # drop the "f"; whether it is filled is read by stroke_is_filled
     try:
         pen_width = float(width_text)
     except ValueError:

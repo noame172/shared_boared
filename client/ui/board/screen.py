@@ -55,6 +55,7 @@ class BoardFrame(tk.Frame):
         self.tool = "select"
         self.swatch_index = 0  # which colour in theme.SWATCHES is chosen
         self.pen_size_index = 1  # which width in pen.PEN_WIDTHS the pen draws with (1 = medium)
+        self.pen_fills = False  # True: shapes drawn with the pen are closed and painted inside
         self.pen_color = DEFAULT_PEN_COLOR  # the pen has its own colour plate, apart from the toolbar dots
         self.camera = Camera(theme.UI_SCALE)
         self._grid_image = None
@@ -254,6 +255,10 @@ class BoardFrame(tk.Frame):
 
     def set_pen_size(self, index: int) -> None:
         self.pen_size_index = index
+        self.controls.show_pen_options()
+
+    def set_pen_fills(self, fills: bool) -> None:
+        self.pen_fills = fills
         self.controls.show_pen_options()
 
     def set_pen_color(self, color: str) -> None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 
-from common.models import ValidationError, parse_stroke
+from common.models import ValidationError, parse_stroke, stroke_is_filled
 
 MIN_SIZE = 24  # an object cannot be resized smaller than this
 ZOOM_MIN, ZOOM_MAX = 0.2, 3.0  # 20% to 300%
@@ -55,12 +55,32 @@ def stroke_points(stroke: dict) -> tuple:
     return pen_width, [(stroke["x"] + dx, stroke["y"] + dy) for dx, dy in offsets]
 
 
+def _is_inside_shape(x: float, y: float, corners: list) -> bool:
+    """Is the point inside the shape made by joining the corners in order?
+
+    Draw a line from the point to the right. Every time it crosses an edge of the shape
+    we switch between "outside" and "inside"; an odd number of crossings means inside.
+    """
+    inside = False
+    previous_x, previous_y = corners[-1]  # the last corner joins back to the first
+    for corner_x, corner_y in corners:
+        crosses_height = (corner_y > y) != (previous_y > y)  # this edge is above on one end, below on the other
+        if crosses_height:
+            crossing_x = previous_x + (y - previous_y) * (corner_x - previous_x) / (corner_y - previous_y)
+            if x < crossing_x:
+                inside = not inside
+        previous_x, previous_y = corner_x, corner_y
+    return inside
+
+
 def _touches_stroke(stroke: dict, x: float, y: float, tolerance: float) -> bool:
     """Is the point close to any part of the drawn line?"""
     pen_width, points = stroke_points(stroke)
     reach = pen_width / 2 + tolerance  # half the line's thickness, plus some slack
     if len(points) == 1:  # a single dot
         return math.hypot(x - points[0][0], y - points[0][1]) <= reach
+    if stroke_is_filled(stroke["content"]) and _is_inside_shape(x, y, points):  # the painted inside counts too
+        return True
     for (start_x, start_y), (end_x, end_y) in zip(points, points[1:]):  # each piece of the line
         if distance_to_segment(x, y, start_x, start_y, end_x, end_y) <= reach:
             return True

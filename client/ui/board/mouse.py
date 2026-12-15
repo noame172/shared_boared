@@ -324,10 +324,10 @@ class MouseController:
         screen_points = [camera.to_screen(x, y) for x, y in drag.points]
         self.board.canvas.delete(drawing.PREVIEW)
         drawing.draw_pen_line(self.board.canvas, screen_points, self.board.pen_color, self._pen_width() * camera.scale,
-                              (drawing.BOARD, drawing.PREVIEW))
+                              (drawing.BOARD, drawing.PREVIEW), filled=self.board.pen_fills)
 
     def _finish_stroke(self, drag: DrawingStroke) -> None:
-        fields = stroke_fields(drag.points, self._pen_width(), self.board.pen_color)
+        fields = stroke_fields(drag.points, self._pen_width(), self.board.pen_color, self.board.pen_fills)
         self.board.actions.create([("stroke", fields)])
 
     def _erase_at(self, event) -> None:

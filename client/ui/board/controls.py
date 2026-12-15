@@ -127,6 +127,11 @@ class FloatingControls:
                                          cursor="hand2")
         self.pen_size_canvas.pack(side="left")
         self.pen_size_canvas.bind("<Button-1>", self._on_pen_size_click)
+        # Turns "fill in" on or off. When on, a shape you draw is closed and painted inside.
+        self.fill_button = Button(size_row, "Fill", kind="ghost", height=30, size=12,
+                                  tooltip="Paint the inside of shapes you draw",
+                                  command=lambda: self.board.set_pen_fills(not self.board.pen_fills))
+        self.fill_button.pack(side="right")
 
         rows_of_colors = (len(PEN_COLORS) + PEN_COLORS_PER_ROW - 1) // PEN_COLORS_PER_ROW  # divide, rounding up
         self.pen_color_canvas = tk.Canvas(card.body, width=theme.px(PEN_COLOR_SPACING * PEN_COLORS_PER_ROW),
@@ -167,6 +172,7 @@ class FloatingControls:
 
         # Pop-up messages must appear above the toolbar (the value is in unscaled pixels).
         if self.board.tool == "pen":
+            self.pen_card.fit_now()  # without this the card keeps a 1-pixel size and cannot be seen
             self.pen_card.place(x=tools_center, y=height - margin - tools_height - theme.px(8), anchor="s")
         else:
             self.pen_card.place_forget()
@@ -199,6 +205,7 @@ class FloatingControls:
         """Draw the pen's size choices and colour plate, with a ring around each chosen one."""
         self._paint_pen_sizes()
         self._paint_pen_colors()
+        self.fill_button.change(selected=self.board.pen_fills)
 
     def _paint_pen_sizes(self) -> None:
         canvas = self.pen_size_canvas

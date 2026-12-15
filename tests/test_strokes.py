@@ -3,7 +3,7 @@ import unittest
 
 from client.ui.board.geometry import object_at, stroke_at, stroke_points
 from client.ui.board.pen import keep_if_far_enough, stroke_fields, thin_to_limit
-from common.models import MAX_STROKE_POINTS, ValidationError, format_stroke, parse_stroke
+from common.models import MAX_STROKE_POINTS, ValidationError, format_stroke, parse_stroke, stroke_is_filled
 
 
 def make_stroke(x=100, y=100, points=((0, 0), (50, 0)), pen_width=4, object_id="s", created=1.0):
@@ -26,6 +26,25 @@ class SavedFormat(unittest.TestCase):
     def test_too_many_points_are_refused(self):
         with self.assertRaises(ValidationError):
             parse_stroke("4|" + ";".join(["1,1"] * (MAX_STROKE_POINTS + 1)))
+
+
+class FilledShapes(unittest.TestCase):
+    SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]
+
+    def test_the_filled_flag_is_saved_and_the_points_still_read_back(self):
+        text = format_stroke(4, self.SQUARE, filled=True)
+        self.assertEqual(text, "4f|0,0;100,0;100,100;0,100")
+        self.assertTrue(stroke_is_filled(text))
+        self.assertEqual(parse_stroke(text)[0], 4.0)
+        self.assertFalse(stroke_is_filled(format_stroke(4, self.SQUARE)))
+
+    def test_clicking_inside_selects_a_filled_shape_but_not_an_empty_outline(self):
+        filled = make_stroke(points=self.SQUARE)
+        filled["content"] = format_stroke(4, self.SQUARE, filled=True)
+        outline = make_stroke(points=self.SQUARE)
+        self.assertEqual(object_at([filled], 150, 150), "s")  # the middle of the square
+        self.assertIsNone(object_at([outline], 150, 150))
+        self.assertIsNone(object_at([filled], 300, 150))  # outside
 
 
 class ClickingOnAStroke(unittest.TestCase):

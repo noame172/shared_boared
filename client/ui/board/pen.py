@@ -49,7 +49,7 @@ def thin_to_limit(points: list, limit: int = MAX_STROKE_POINTS) -> list:
     return [points[round(index * step)] for index in range(limit)]
 
 
-def stroke_fields(points: list, pen_width: float, color: str) -> dict:
+def stroke_fields(points: list, pen_width: float, color: str, filled: bool = False) -> dict:
     """The values to send to the server for a new stroke ("obj_add" with kind "stroke").
 
     `x` and `y` become the top-left corner of the box around the drawing, and every
@@ -67,5 +67,5 @@ def stroke_fields(points: list, pen_width: float, color: str) -> dict:
         "w": max(1.0, right - left),  # the server needs at least 1 (a dot has no width)
         "h": max(1.0, bottom - top),
         "color": color,
-        "content": format_stroke(pen_width, relative_points),
+        "content": format_stroke(pen_width, relative_points, filled),
     }
