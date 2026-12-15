@@ -20,7 +20,7 @@ from collections import Counter
 from common.models import BoardObject
 from security import SecretsManager
 
-DEFAULT_MODEL = "claude-haiku-4-5-20251001"
+DEFAULT_MODEL = "gemini-2.5-flash"
 
 # The instructions given to the model. The sentence about "DATA" is there so that text
 # written on a board cannot give the model new instructions.
@@ -49,12 +49,12 @@ class LLMProvider(ABC):
         """Send the prompt and return the model's answer as text."""
 
 
-class AnthropicProvider(LLMProvider):
-    """The real model, called over the internet."""
+class GeminiProvider(LLMProvider):
+    """The real model (Google Gemini), called over the internet."""
 
-    name = "anthropic"
-    URL = "https://api.anthropic.com/v1/messages"
-    MAX_ANSWER_TOKENS = 1000  # limits the length (and cost) of the answer
+    name = "gemini"
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    MAX_ANSWER_TOKENS = 1500  # limits the length (and cost) of the answer
     TIMEOUT_SECONDS = 30
 
     def __init__(self, api_key: str, model: str):
@@ -64,25 +64,29 @@ class AnthropicProvider(LLMProvider):
     def complete(self, system_prompt: str, prompt: str) -> str:
         answer = self._send(system_prompt, prompt)
         try:
-            # The reply is a list of "blocks"; we join the text ones.
-            text_parts = [block.get("text", "") for block in answer["content"] if block.get("type") == "text"]
-        except (KeyError, TypeError) as error:
+            # The reply holds a list of "parts" (pieces of the answer); we join their text.
+            parts = answer["candidates"][0]["content"]["parts"]
+            text_parts = [part.get("text", "") for part in parts]
+        except (KeyError, IndexError, TypeError) as error:
             raise AIResponseError("unexpected LLM response envelope") from error
         return "".join(text_parts)
 
     def _send(self, system_prompt: str, prompt: str) -> dict:
         body = {
-            "model": self._model,
-            "max_tokens": self.MAX_ANSWER_TOKENS,
-            "system": system_prompt,
-            "messages": [{"role": "user", "content": prompt}],
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": self.MAX_ANSWER_TOKENS,
+                "responseMimeType": "application/json",  # ask for JSON only
+                "thinkingConfig": {"thinkingBudget": 0},  # no hidden "thinking": faster, and cheaper
+            },
         }
         headers = {
             "content-type": "application/json",
-            "x-api-key": self._api_key,
-            "anthropic-version": "2023-06-01",
+            "x-goog-api-key": self._api_key,
         }
-        request = urllib.request.Request(self.URL, data=json.dumps(body).encode(), method="POST",
+        url = self.URL.format(model=self._model)
+        request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                          headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=self.TIMEOUT_SECONDS) as response:
@@ -154,10 +158,10 @@ class AIManager:
     """Runs the three steps, using whichever provider is available."""
 
     def __init__(self, secrets: SecretsManager):
-        api_key = secrets.get("ANTHROPIC_API_KEY")
+        api_key = secrets.get("GEMINI_API_KEY")
         self._provider: LLMProvider
         if api_key:
-            self._provider = AnthropicProvider(api_key, secrets.get("BOARD_AI_MODEL", DEFAULT_MODEL))
+            self._provider = GeminiProvider(api_key, secrets.get("BOARD_AI_MODEL", DEFAULT_MODEL))
         else:
             self._provider = OfflineHeuristicProvider()
 

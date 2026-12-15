@@ -25,8 +25,8 @@ def ensure_secrets() -> None:
     SECRETS_FILE.write_text(
         "# Local secrets - never commit this file.\n"
         f"BOARD_PEPPER={secrets.token_hex(32)}\n"
-        "# Optional: paste a real key to use the Anthropic API; leave empty for the offline demo AI.\n"
-        "ANTHROPIC_API_KEY=\n")
+        "# Optional: paste a real key to use the Google Gemini API; leave empty for the offline demo AI.\n"
+        "GEMINI_API_KEY=\n")
     SECRETS_FILE.chmod(OWNER_ONLY)
     print(f"created {SECRETS_FILE.name}")
 

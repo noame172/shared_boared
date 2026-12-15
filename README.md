@@ -9,7 +9,7 @@ Manual mode (separate terminals / machines):
     python3 server_main.py
     python3 client_main.py            # register an account, then pick or create a board
 
-Optional real LLM: put `ANTHROPIC_API_KEY=...` in `secrets.env` (git-ignored, created by setup). Without a key an offline provider with the same prompt/JSON contract is used.
+Optional real LLM: put `GEMINI_API_KEY=...` in `secrets.env` (git-ignored, created by setup). Without a key an offline provider with the same prompt/JSON contract is used.
 
 ## New here? How the code is organised
 The **server** holds the real copy of every board. A **client** asks it for changes; the server checks them, saves them and tells everyone else on that board.
