@@ -22,7 +22,6 @@ class BoardsFrame(tk.Frame):
         self.app = app
         self.boards: list = []  # every board on the server
         self.loaded = False  # False until the first list arrives
-        self.board_to_open: str | None = None  # a name, set by the demo
         self.search_text = tk.StringVar()
 
         self._build_header()
@@ -79,7 +78,6 @@ class BoardsFrame(tk.Frame):
             self.loaded = True
             if changed or first_time:  # redrawing only when needed avoids flicker
                 self._update_grid()
-            self._open_requested_board()
 
         self.app.network.request("list_boards", on_response)
 
@@ -96,18 +94,6 @@ class BoardsFrame(tk.Frame):
     def _on_search_changed(self) -> None:
         if self.winfo_exists() and self.loaded:
             self._update_grid()
-
-    def join_by_name(self, name: str) -> None:
-        self.board_to_open = name
-        self.refresh()
-
-    def _open_requested_board(self) -> None:
-        name = self.board_to_open
-        self.board_to_open = None
-        for board in self.boards:
-            if board["name"] == name:
-                self.join(board)
-                return
 
     # ---- creating a board ----------------------------------------------------------------------
     def show_new_board_dialog(self) -> None:
@@ -141,9 +127,6 @@ class BoardsFrame(tk.Frame):
 
     # ---- joining a board ------------------------------------------------------------------------
     def join(self, board: dict, invite_code: str | None = None) -> None:
-        if invite_code is None:
-            invite_code = self.app.auto_login.pop("invite", None)  # given by the demo
-
         def on_response(response):
             if not self.winfo_exists():
                 return

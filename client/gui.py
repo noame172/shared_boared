@@ -24,13 +24,12 @@ INBOX_CHECK_MS = 25  # how often the main thread looks for new network messages
 
 
 class App(tk.Tk):
-    def __init__(self, host: str, port: int, certificate_file: str, auto_login: dict | None = None,
-                 title_suffix=""):
+    def __init__(self, host: str, port: int, certificate_file: str):
         theme.enable_dpi_awareness()  # must be before the window is created
         super().__init__()
         theme.init(self)
         graphics.clear_cache()  # images belong to one window
-        self.title("Shared Board" + title_suffix)
+        self.title("Shared Board")
 
         width = min(theme.px(1180), self.winfo_screenwidth())
         height = min(theme.px(760), self.winfo_screenheight() - theme.px(80))  # leave room for the taskbar
@@ -41,7 +40,6 @@ class App(tk.Tk):
         self.host = host
         self.port = port
         self.certificate_file = certificate_file
-        self.auto_login = auto_login or {}  # values given on the command line
         self.inbox: queue.Queue = queue.Queue()
         self.username = ""
         self.current_screen: tk.Frame | None = None
@@ -51,8 +49,6 @@ class App(tk.Tk):
         self._create_network_client()
         self.show(LoginFrame(self))
         self.after(INBOX_CHECK_MS, self._run_network_callbacks)
-        if self.auto_login.get("user"):
-            self.after(300, lambda: self.current_screen.submit(automatic=True))
 
     def _create_network_client(self) -> None:
         # dispatch=self.inbox.put: "don't run callbacks yourself, put them in my queue".
@@ -87,8 +83,6 @@ class App(tk.Tk):
         self.username = username
         boards_screen = BoardsFrame(self)
         self.show(boards_screen)
-        if self.auto_login.get("board"):  # used by the demo to jump straight into a board
-            boards_screen.join_by_name(self.auto_login.pop("board"))
 
     def open_board(self, join_response: dict) -> None:
         self.show(BoardFrame(self, join_response))
@@ -99,7 +93,6 @@ class App(tk.Tk):
     def log_out(self) -> None:
         self.network.close()  # the server forgets who we were
         self.username = ""
-        self.auto_login = {}
         self._create_network_client()
         self.show(LoginFrame(self))
 

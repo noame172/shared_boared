@@ -1,4 +1,4 @@
-# Shared Board - MVP demo
+# Shared Board
 
 Real-time collaborative whiteboard. Python 3.10+ (Tkinter for the GUI). No npm - this is NOT a Node project. The one-time TLS cert uses the openssl tool, or `pip install cryptography` if openssl is missing (typical on Windows).
 

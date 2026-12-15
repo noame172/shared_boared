@@ -1,8 +1,4 @@
-"""Start the graphical app:  python3 client_main.py [--host H] [--port P]
-
-The other options (--user, --password, --board, --invite) sign in and open a board
-automatically, which is handy for testing.
-"""
+"""Start the graphical app:  python3 client_main.py [--host H] [--port P]"""
 import argparse
 
 from client.gui import App
@@ -15,19 +11,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--cafile", default=str(CERTIFICATE_FOLDER / "server.crt"),
                         help="server certificate to trust")
-    parser.add_argument("--user", help="pre-fill and auto-login (registers the account if needed)")
-    parser.add_argument("--password")
-    parser.add_argument("--board", help="join this board right after login")
-    parser.add_argument("--invite", help="invite code for --board (first visit only)")
-    parser.add_argument("--geometry", help="window size and position, e.g. 1000x700+0+0")
     options = parser.parse_args()
 
-    auto_login = {"user": options.user, "password": options.password,
-                  "board": options.board, "invite": options.invite}
-    title_suffix = f" - {options.user}" if options.user else ""
-    app = App(options.host, options.port, options.cafile, auto_login, title_suffix)
-    if options.geometry:
-        app.geometry(options.geometry)
+    app = App(options.host, options.port, options.cafile)
     app.mainloop()  # shows the window and waits until it is closed
 
 

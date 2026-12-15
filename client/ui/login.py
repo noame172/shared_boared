@@ -21,18 +21,15 @@ class LoginFrame(tk.Frame):
         self.app = app
         self.mode = "login"  # "login" or "register"
         self.busy = False  # True while waiting for the server
-        self.auto_register_tried = False
         # A StringVar holds the text of one input; reading it gives what was typed.
         self.host_text = tk.StringVar(value=app.host)
         self.port_text = tk.StringVar(value=str(app.port))
-        self.username_text = tk.StringVar(value=app.auto_login.get("user") or "")
-        self.password_text = tk.StringVar(value=app.auto_login.get("password") or "")
+        self.username_text = tk.StringVar()
+        self.password_text = tk.StringVar()
 
         self._build()
         self.set_mode("login")
-        # Put the cursor in the first empty box once the screen is up.
-        first_field = self.password_field if self.username_text.get() else self.username_field
-        self.after(50, first_field.entry.focus_set)
+        self.after(50, self.username_field.entry.focus_set)  # cursor in the first box once the screen is up
 
     # ---- building the screen -----------------------------------------------------------
     def _build(self) -> None:
@@ -133,8 +130,7 @@ class LoginFrame(tk.Frame):
         self.show_message(text, bad_field)
 
     # ---- signing in, step by step -----------------------------------------------------------
-    def submit(self, automatic: bool = False) -> None:
-        """`automatic` is True for the demo, which creates the account if it does not exist."""
+    def submit(self) -> None:
         if self.busy:
             return
         username = self.username_text.get().strip()
@@ -158,7 +154,6 @@ class LoginFrame(tk.Frame):
 
         self.show_message("")
         self._set_busy(True)
-        self.auto_register_tried = False
         action = self.mode
 
         def connect_in_background():
@@ -171,34 +166,29 @@ class LoginFrame(tk.Frame):
                 problem = f"Can't reach {host}:{port}. Is the server running? ({error})"
                 self.app.inbox.put(lambda: self._stop_with_error(problem))
                 return
-            self.app.inbox.put(lambda: self._after_connecting(action, username, password, automatic))
+            self.app.inbox.put(lambda: self._after_connecting(action, username, password))
 
         threading.Thread(target=connect_in_background, daemon=True).start()
 
-    def _after_connecting(self, action: str, username: str, password: str, automatic: bool) -> None:
+    def _after_connecting(self, action: str, username: str, password: str) -> None:
         if action == "register":
             self._create_account(username, password)
         else:
-            self._log_in(username, password, automatic)
+            self._log_in(username, password)
 
     def _create_account(self, username: str, password: str) -> None:
         def on_response(response):
             if response["ok"]:
-                self._log_in(username, password, automatic=False)
+                self._log_in(username, password)
             else:
                 self._stop_with_error(response["error"], self.username_field)
 
         self.app.network.request("register", on_response, username=username, password=password)
 
-    def _log_in(self, username: str, password: str, automatic: bool) -> None:
+    def _log_in(self, username: str, password: str) -> None:
         def on_response(response):
             if response["ok"]:
                 self.app.logged_in(response["username"])
-                return
-            wrong_credentials = response.get("code") == "autherror"
-            if automatic and wrong_credentials and not self.auto_register_tried:
-                self.auto_register_tried = True  # only once, to avoid going round in circles
-                self._create_account(username, password)
                 return
             self._stop_with_error(response["error"], self.password_field)
 
