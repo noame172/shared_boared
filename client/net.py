@@ -16,6 +16,12 @@ from common.protocol import ConnectionClosed, ProtocolError, receive_message, se
 
 
 class NetworkClient:
+    """The client side of the connection to the server.
+
+    `request` sends a message and calls a function with the reply later. Replies and pushed
+    updates arrive on a background thread and are handed to the window thread (see App.inbox).
+    """
+
     def __init__(self, certificate_file: str, dispatch: Callable[[Callable], None] | None = None):
         """`certificate_file` is the server's certificate: we trust that server and no other.
 

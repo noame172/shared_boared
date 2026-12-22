@@ -11,12 +11,15 @@ from client.ui import motion, theme
 from client.ui.board.drawing import rounded_box
 from client.ui.widgets import Button
 
-DRAWER_WIDTH = 320
+DRAWER_WIDTH = 320  # pixels, before display scaling
 OPEN_MS, CLOSE_MS = 260, 180  # closing is quicker: the user has already decided
 GROUP_COLORS = ["#c4372f", "#2c7a3f", "#2a52c9", "#a8620a", "#7b3fb0", "#0d7280"]
 
 
 class AssistantDrawer(tk.Frame):
+    """The side panel where the AI assistant groups the objects on the board and answers questions.
+    """
+
     def __init__(self, board):
         super().__init__(board, bg=theme.SURFACE)
         self.board = board

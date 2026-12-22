@@ -23,8 +23,8 @@ from config import SECRETS_FILE
 
 # 3 to 20 characters, only English letters, digits and underscore.
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_]{3,20}$")
-PASSWORD_MIN_LENGTH = 8
-PASSWORD_MAX_LENGTH = 128
+PASSWORD_MIN_LENGTH = 8  # characters
+PASSWORD_MAX_LENGTH = 128  # longer passwords are refused (hashing a huge one would be slow)
 
 
 class SecretsManager:

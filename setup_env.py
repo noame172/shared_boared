@@ -13,7 +13,7 @@ import sys
 
 from config import CERTIFICATE_FOLDER, SECRETS_FILE
 
-CERTIFICATE_VALID_DAYS = 365
+CERTIFICATE_VALID_DAYS = 365  # the self-signed TLS certificate expires after this many days
 # File permission meaning "only the owner of the file may read or write it".
 OWNER_ONLY = stat.S_IRUSR | stat.S_IWUSR
 

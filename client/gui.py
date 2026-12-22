@@ -24,6 +24,10 @@ INBOX_CHECK_MS = 25  # how often the main thread looks for new network messages
 
 
 class App(tk.Tk):
+    """The application window. It owns the network connection and shows one screen at a time
+    (login, list of boards, or a board). Screens ask it to switch with `show`.
+    """
+
     def __init__(self, host: str, port: int, certificate_file: str):
         theme.enable_dpi_awareness()  # must be before the window is created
         super().__init__()

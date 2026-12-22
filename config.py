@@ -18,4 +18,4 @@ DEFAULT_PORT = int(os.environ.get("BOARD_PORT", "5050"))
 CERTIFICATE_FOLDER = PROJECT_FOLDER / "certs"  # the files that let us encrypt the connection
 DATABASE_FILE = PROJECT_FOLDER / "data" / "board.db"  # users, boards and everything drawn on them
 EXPORT_FOLDER = PROJECT_FOLDER / "exports"  # server-side backups made by "Export board"
-SECRETS_FILE = PROJECT_FOLDER / "secrets.env"
+SECRETS_FILE = PROJECT_FOLDER / "secrets.env"  # holds the password "pepper"; never committed to git

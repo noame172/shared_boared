@@ -29,6 +29,9 @@ class Changed:
 
 
 class History:
+    """The undo and redo stacks. Each entry is a list of changes that can be reversed together.
+    """
+
     MAX_STEPS = 100  # older steps are forgotten
 
     def __init__(self):

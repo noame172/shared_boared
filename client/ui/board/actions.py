@@ -20,7 +20,7 @@ DUPLICATE_OFFSET = 24  # how far a copy is placed from the original
 # While dragging, how often the others are told: at most every 0.05 s, or less often
 # when many objects are being moved at once.
 LIVE_UPDATE_MIN_SECONDS = 0.05
-LIVE_UPDATE_SECONDS_PER_OBJECT = 0.02
+LIVE_UPDATE_SECONDS_PER_OBJECT = 0.02  # extra waiting time for every object that is being moved
 
 
 class ReplyCollector:
@@ -41,6 +41,12 @@ class ReplyCollector:
 
 
 class BoardActions:
+    """Every change the user makes to the board (create, move, delete, recolour...).
+
+    Each method sends the change to the server and records it in `history`, so that undo and
+    redo can send the opposite change later.
+    """
+
     def __init__(self, board):
         self.board = board  # the BoardFrame
         self.history = History()
@@ -79,6 +85,10 @@ class BoardActions:
         self._request("obj_delete", on_response, id=object_id)
 
     def _send_change(self, object_id: str, fields: dict) -> None:
+        """Show a change on screen immediately, then ask the server to make it for real.
+
+        Showing it first makes the board feel instant. If the server refuses, the board is reloaded.
+        """
         board_object = self.board.objects.get(object_id)
         if board_object is None:
             return
@@ -191,6 +201,7 @@ class BoardActions:
         self._replay(self.history.redo, is_undo=False)
 
     def _replay(self, take_step, is_undo: bool) -> None:
+        """Undo or redo one step. `take_step` is the History method that hands over that step."""
         self.board.editor.commit()
         # A restored object has no id yet; wait for it before touching history again.
         if self._objects_being_restored:
@@ -206,8 +217,8 @@ class BoardActions:
                     self._send_change(action.object_id, action.before if is_undo else action.after)
                     to_select.append(action.object_id)
                 continue
-            # Undoing "added" means deleting. So does redoing "deleted".
-            must_delete = isinstance(action, Added) == is_undo
+            # Undoing an "added" object means deleting it, and redoing a "deleted" one also does.
+            must_delete = (isinstance(action, Added) and is_undo) or (isinstance(action, Deleted) and not is_undo)
             if must_delete:
                 if action.board_object["id"] in self.board.objects:
                     self._send_delete(action.board_object["id"], lambda removed: None)

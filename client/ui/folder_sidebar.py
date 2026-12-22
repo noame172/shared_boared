@@ -16,7 +16,7 @@ from client.ui.widgets import Button
 
 ALL_BOARDS = "all"
 UNFILED = "unfiled"
-SIDEBAR_WIDTH = 224
+SIDEBAR_WIDTH = 224  # pixels, before display scaling
 ROW_HEIGHT = 36
 ICON_SIZE = 18
 HELP_TEXT = "Folders keep your boards tidy. Make one with the + button."

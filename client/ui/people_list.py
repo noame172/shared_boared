@@ -27,8 +27,8 @@ import tkinter as tk
 from client.ui import graphics, theme
 from client.ui.widgets import Button
 
-AVATAR_SIZE = 38
-STATUS_DOT_SIZE = 11
+AVATAR_SIZE = 38  # pixels, the coloured circle with the first letter
+STATUS_DOT_SIZE = 11  # pixels, the green or grey online dot
 SECONDS_PER_MINUTE, SECONDS_PER_HOUR, SECONDS_PER_DAY = 60, 3600, 86400
 
 

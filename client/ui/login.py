@@ -16,6 +16,9 @@ FIELD_WIDTH = 320
 
 
 class LoginFrame(tk.Frame):
+    """The sign-in / create-account screen.
+    """
+
     def __init__(self, app):
         super().__init__(app, bg=theme.CANVAS)
         self.app = app
@@ -131,32 +134,41 @@ class LoginFrame(tk.Frame):
 
     # ---- signing in, step by step -----------------------------------------------------------
     def submit(self) -> None:
+        """The button was pressed: check what was typed, then connect and sign in (or register)."""
         if self.busy:
             return
         username = self.username_text.get().strip()
         password = self.password_text.get()
         host = self.host_text.get().strip()
 
+        problem = self._find_problem_with_input(username, password)
+        if problem:
+            message, bad_field = problem
+            return self.show_message(message, bad_field)
+
+        self.show_message("")
+        self._set_busy(True)
+        self._connect_in_background(host, int(self.port_text.get()), self.mode, username, password)
+
+    def _find_problem_with_input(self, username: str, password: str):
+        """Returns (message, the field to put the cursor in), or None if everything looks fine."""
         if not self.port_text.get().strip().isdigit():
-            return self.show_message("Port must be a number")
-        port = int(self.port_text.get())
+            return "Port must be a number", None
         if not username:
-            return self.show_message("Enter a username", self.username_field)
+            return "Enter a username", self.username_field
         if not password:
-            return self.show_message("Enter a password", self.password_field)
+            return "Enter a password", self.password_field
         if self.mode == "register":
             # The server checks this too; checking here just gives a faster answer.
             try:
                 validate_credentials(username, password)
             except ValueError as error:
                 bad_field = self.password_field if "password" in str(error) else self.username_field
-                return self.show_message(str(error), bad_field)
+                return str(error), bad_field
+        return None
 
-        self.show_message("")
-        self._set_busy(True)
-        action = self.mode
-
-        def connect_in_background():
+    def _connect_in_background(self, host: str, port: int, action: str, username: str, password: str) -> None:
+        def connect():
             # Connecting can take seconds, so it runs on its own thread to keep the window
             # responsive. Results go back to the main thread through app.inbox.
             try:
@@ -168,7 +180,7 @@ class LoginFrame(tk.Frame):
                 return
             self.app.inbox.put(lambda: self._after_connecting(action, username, password))
 
-        threading.Thread(target=connect_in_background, daemon=True).start()
+        threading.Thread(target=connect, daemon=True).start()
 
     def _after_connecting(self, action: str, username: str, password: str) -> None:
         if action == "register":

@@ -29,7 +29,7 @@ ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 COLOR_PATTERN = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 POSITION_LIMIT = 10_000  # x and y must be between -10000 and 10000
-SIZE_LIMIT = 5_000
+SIZE_LIMIT = 5_000  # largest width or height of an object (board units)
 MAX_IMAGE_BYTES = 150_000  # one picture; it is sent as text (a third bigger) and a message is limited to 256 KB
 IMAGE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")  # a picture is referred to by a random id
 MAX_CONTENT_LENGTH = 500  # characters of text in one object
@@ -39,7 +39,7 @@ LATEST_TIMESTAMP = 4e9  # times are "seconds since 1970"; this is roughly the ye
 # A freehand stroke is a list of points, saved as text inside the object's `content`.
 MAX_STROKE_POINTS = 400
 MAX_STROKE_CONTENT_LENGTH = 8_000  # a full stroke is about 400 points x 11 characters
-MIN_PEN_WIDTH = 1
+MIN_PEN_WIDTH = 1  # thinnest and thickest pen line (board units)
 MAX_PEN_WIDTH = 40
 
 # The only values a client is allowed to choose. Id, creator and times are set by the server.

@@ -47,9 +47,13 @@ def read_clipboard_png() -> Optional[bytes]:
     return _dib_to_png(dib) if dib else None
 
 
-def _read_clipboard_dib() -> Optional[bytes]:
+def _declare_windows_function_types(user32, kernel32) -> None:
+    """Tell `ctypes` what the Windows functions take and return.
+
+    Without this, ctypes assumes every value is a 32-bit number, and a 64-bit memory address
+    would be cut in half and crash the program.
+    """
     from ctypes import wintypes
-    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
     user32.OpenClipboard.argtypes = [wintypes.HWND]
     user32.GetClipboardData.argtypes = [wintypes.UINT]
     user32.GetClipboardData.restype = wintypes.HANDLE
@@ -59,13 +63,23 @@ def _read_clipboard_dib() -> Optional[bytes]:
     kernel32.GlobalSize.argtypes = [wintypes.HANDLE]
     kernel32.GlobalSize.restype = ctypes.c_size_t
 
+
+def _read_clipboard_dib() -> Optional[bytes]:
+    """The raw bytes of the clipboard's picture (Windows calls this format a "DIB"), or None.
+
+    The steps are the standard Windows ones: open the clipboard, ask for the data, "lock" the
+    memory it lives in so we can read it, copy it, then unlock and close everything again.
+    """
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    _declare_windows_function_types(user32, kernel32)
+
     for _ in range(CLIPBOARD_OPEN_TRIES):
         if user32.OpenClipboard(None):
             break
         time.sleep(0.03)
     else:
         raise PictureError("The clipboard is busy. Try again.")
-    try:
+    try:  # whatever happens, the clipboard must be closed again, or other programs cannot use it
         if not user32.IsClipboardFormatAvailable(CF_DIB):
             return None
         handle = user32.GetClipboardData(CF_DIB)
@@ -76,7 +90,7 @@ def _read_clipboard_dib() -> Optional[bytes]:
         if not pointer:
             return None
         try:
-            return ctypes.string_at(pointer, size)
+            return ctypes.string_at(pointer, size)  # copy the bytes out before unlocking
         finally:
             kernel32.GlobalUnlock(handle)
     finally:

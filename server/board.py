@@ -16,13 +16,13 @@ from security import LoginThrottle
 from server.database import DatabaseManager
 
 MAX_OBJECTS_PER_BOARD = 1000  # drawings can add many small objects
-MAX_OBJECTS_PER_IMPORT = 200
+MAX_OBJECTS_PER_IMPORT = 200  # objects in one imported file
 MAX_IMAGES_PER_BOARD = 40
 MAX_IMAGE_PIXELS = 4096  # width or height
 PNG_START = b"\x89PNG\r\n\x1a\n"  # every PNG file begins with these 8 bytes
 MAX_BOARD_NAME_LENGTH = 40
-MAX_INVITE_INPUT_LENGTH = 32
-ROLES_THAT_MAY_EDIT = ("owner", "editor")
+MAX_INVITE_INPUT_LENGTH = 32  # a typed invite code longer than this is rejected without checking it
+ROLES_THAT_MAY_EDIT = ("owner", "editor")  # the third role, "viewer", can only look
 
 
 class PermissionDenied(Exception):

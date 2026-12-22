@@ -26,7 +26,7 @@ EMPTY_HINT = "empty"
 EDITOR = "editor"
 
 TEXT_SIZE = {"text": 16, "sticky": 15, "rect": 14, "circle": 14}  # in board units
-SMALLEST_TEXT_SIZE = 8
+SMALLEST_TEXT_SIZE = 8  # text is shrunk to fit its note, but never below this
 OUTLINE_DARKENING = 0.22  # a shape's outline is its own colour, this much darker
 
 

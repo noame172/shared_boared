@@ -39,6 +39,12 @@ FLASH_MS = 1600  # how long a teammate's change stays outlined
 
 
 class BoardFrame(tk.Frame):
+    """The board screen: the canvas with every object on it, plus the floating panels.
+
+    It keeps the local copy of the board (`objects`) and redraws it when something changes. The
+    helper classes it creates in `__init__` each handle one area (mouse, keyboard, undo...).
+    """
+
     def __init__(self, app, join_response: dict):
         """`join_response` is the server's answer to "join_board"."""
         super().__init__(app, bg=theme.CANVAS)

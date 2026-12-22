@@ -15,6 +15,10 @@ from client.ui.board.geometry import ZOOM_MAX, ZOOM_MIN, view_that_shows
 
 
 class Camera:
+    """Converts between BOARD positions (where an object really is) and SCREEN positions
+    (pixels in the window). Panning moves `offset`, zooming changes `zoom`.
+    """
+
     def __init__(self, ui_scale: float = 1.0):
         # ui_scale is the Windows display scaling, e.g. 1.5 when it is set to 150%.
         self.ui_scale = ui_scale

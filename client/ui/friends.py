@@ -12,12 +12,15 @@ from client.ui import motion, theme
 from client.ui.people_list import PeopleList, describe_last_seen
 from client.ui.widgets import Button, Field
 
-PANEL_WIDTH = 340
+PANEL_WIDTH = 340  # pixels, before display scaling
 OPEN_MS, CLOSE_MS = 260, 180  # closing is quicker: the user has already decided
 FRIENDS_TAB, REQUESTS_TAB = "friends", "requests"
 
 
 class FriendsPanel(tk.Frame):
+    """The friends drawer that slides in over the "Your boards" screen.
+    """
+
     def __init__(self, parent, app, on_request_count_changed):
         """`on_request_count_changed(count)` is called with the number of requests waiting
         for an answer, so the screen can show it as a badge."""

@@ -11,12 +11,15 @@ from client.ui import graphics, motion, theme
 
 CARD_WIDTH, CARD_HEIGHT = 264, 148
 HALF_GAP = 8  # space around each card (two neighbours make a 16 pixel gap)
-MAX_ANIMATED_CARDS = 12
+MAX_ANIMATED_CARDS = 12  # with more cards than this, they appear at once (animating all would be slow)
 MAX_NAME_LENGTH = 26  # longer names are cut with "…"
 DRAG_START_DISTANCE = 8  # pixels the mouse must move with the button held before a click becomes a drag
 
 
 class BoardGrid(tk.Canvas):
+    """The grid of board cards on the "Your boards" screen (drawn on one canvas, with hover and drag).
+    """
+
     def __init__(self, parent, my_username: str, on_open, on_drag_move=None, on_drag_end=None,
                  on_context_menu=None):
         """The `on_...` values are functions provided by boards.py:

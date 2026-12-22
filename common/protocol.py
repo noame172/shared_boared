@@ -24,7 +24,7 @@ MAX_MESSAGE_BYTES = 256 * 1024
 
 # How the length is written: ">I" means one 4-byte whole number, biggest byte first.
 LENGTH_FORMAT = ">I"
-LENGTH_BYTES = 4
+LENGTH_BYTES = 4  # every message starts with its length, written in this many bytes
 
 
 class ProtocolError(Exception):

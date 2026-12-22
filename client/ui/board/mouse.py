@@ -17,14 +17,14 @@ from client.ui.board.history import Changed
 from client.ui.board.pen import MIN_POINT_GAP, PEN_WIDTHS, keep_if_far_enough, stroke_fields
 from client.ui.widgets import tooltips
 
-GEOMETRY_FIELDS = ("x", "y", "w", "h")
+GEOMETRY_FIELDS = ("x", "y", "w", "h")  # the position and size of an object
 DRAG_THRESHOLD = 4  # pixels the mouse must move before a click counts as a drag
-SHAPE_DRAG_THRESHOLD = 8
+SHAPE_DRAG_THRESHOLD = 8  # a shape drag shorter than this counts as a click (a default-size shape)
 HANDLE_REACH = 8  # how close to a handle's centre still grabs it
 NEW_SHAPE_SIZE = {"rect": (160.0, 100.0), "circle": (120.0, 120.0)}  # used for a plain click
-SMALLEST_SHAPE = 24.0
-WHEEL_PAN_STEP = 60
-WHEEL_ZOOM_FACTOR = 1.12
+SMALLEST_SHAPE = 24.0  # resizing cannot make a shape smaller than this (board units)
+WHEEL_PAN_STEP = 60  # pixels the board moves per mouse wheel notch
+WHEEL_ZOOM_FACTOR = 1.12  # zoom change per mouse wheel notch with Ctrl held
 # Names of the mouse cursors. The diagonal ones exist only on Windows.
 RESIZE_CURSORS = {"nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw", "sw": "size_ne_sw",
                   "start": "crosshair", "end": "crosshair"}
@@ -83,6 +83,9 @@ class Erasing:
 
 
 class MouseController:
+    """Turns mouse presses, drags and releases on the canvas into board actions.
+    """
+
     def __init__(self, board):
         self.board = board
         self.drag = None  # one of the classes above while a button is held
@@ -146,6 +149,7 @@ class MouseController:
         self.board.canvas.config(cursor="fleur")
 
     def on_press(self, event) -> None:
+        """The left button went down: what happens depends on the chosen tool."""
         was_typing = self.board.editor.is_open
         self.board.editor.commit()
         self.board.canvas.focus_set()
@@ -239,6 +243,7 @@ class MouseController:
             self._erase_at(event)
 
     def _drag_objects(self, drag: Moving, event) -> None:
+        """Move the selected objects with the mouse (and tell the others while it happens)."""
         start_x, start_y = drag.start_screen
         threshold = theme.px(DRAG_THRESHOLD)
         if not drag.has_moved and abs(event.x - start_x) + abs(event.y - start_y) < threshold:
@@ -261,6 +266,7 @@ class MouseController:
         self.board.actions.send_live_update(drag.original_positions, ("x", "y"))
 
     def _drag_handle(self, drag: Resizing, event) -> None:
+        """Resize the object by dragging one of its round handles."""
         board_object = self.board.objects.get(drag.object_id)
         if not board_object:
             return
@@ -273,6 +279,7 @@ class MouseController:
         self.board.actions.send_live_update([drag.object_id], GEOMETRY_FIELDS)
 
     def _drag_selection_box(self, drag: Selecting, event) -> None:
+        """Draw the blue selection box and select every object it touches."""
         start_x, start_y = drag.start_screen
         canvas = self.board.canvas
         canvas.delete(drawing.PREVIEW)
@@ -292,6 +299,7 @@ class MouseController:
         self.board.select(drag.already_selected | touched)  # | = both sets together
 
     def _drag_new_shape(self, drag: DrawingShape, event) -> None:
+        """Show an outline of the rectangle, circle or line being dragged out."""
         start_x, start_y = drag.start_screen
         canvas = self.board.canvas
         canvas.delete(drawing.PREVIEW)

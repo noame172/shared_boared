@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS invitations(
 
 # The characters invite codes are made of. 0, O, 1 and I are left out because they look alike.
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-INVITE_LENGTH = 8
+INVITE_LENGTH = 8  # characters in a board invite code
 
 # The columns of a board object, in the same names the rest of the program uses.
 OBJECT_COLUMNS = ("id", "kind", "x", "y", "w", "h", "content", "color", "creator", "created", "modified")

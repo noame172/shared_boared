@@ -48,7 +48,7 @@ ERROR_CODES = {
     InviteRequired: "inviterequired",
 }
 
-REQUESTS_ALLOWED_WITHOUT_LOGIN = ("register", "login")
+REQUESTS_ALLOWED_WITHOUT_LOGIN = ("register", "login")  # every other request needs a logged-in user
 
 
 class ClientConnection(threading.Thread):
@@ -133,6 +133,7 @@ class ClientConnection(threading.Thread):
         log.info("%s connected (%s)", self.name, self._socket.version())
 
     def _clean_up(self) -> None:
+        """Called when the connection ends, for any reason: forget it and tell the people who care."""
         board_id = self.board_id
         self._server.remove(self)
         if self.user:
@@ -202,6 +203,10 @@ class ClientConnection(threading.Thread):
         return {"message": "registered"}
 
     def _handle_login(self, message):
+        """Check the password and, if it is right, remember who this connection belongs to.
+
+        Wrong guesses are counted per username, so that nobody can try thousands of passwords.
+        """
         username = message.get("username")
         password = message.get("password")
         try:
@@ -247,6 +252,8 @@ class ClientConnection(threading.Thread):
         return {"board_id": board_id, "invite_code": invite_code}
 
     def _handle_join_board(self, message):
+        """Enter a board. The reply holds everything the client needs to show it:
+        the objects, the people here and (for the owner only) the invite code."""
         board_id = self._require_integer(message, "board_id")
         previous_board_id = self.board_id
         board, role = self._server.boards.join(self.user, board_id, message.get("invite_code"))

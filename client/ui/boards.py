@@ -16,11 +16,14 @@ from client.ui.popups import Dialog
 from client.ui.widgets import Button, Field
 
 REFRESH_MS = 4000  # how often the list is fetched again, to update who is online
-MAX_NAME_LENGTH = 40
-DIALOG_FIELD_WIDTH = 340
+MAX_NAME_LENGTH = 40  # characters in a board name (the server enforces the same)
+DIALOG_FIELD_WIDTH = 340  # pixels
 
 
 class BoardsFrame(tk.Frame):
+    """The "Your boards" screen: folders on the left, board cards in the middle, friends panel on the right.
+    """
+
     def __init__(self, app):
         super().__init__(app, bg=theme.CANVAS)
         self.app = app

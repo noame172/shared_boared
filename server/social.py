@@ -17,10 +17,14 @@ from server.board import NotFound, PermissionDenied, User
 from server.database import DatabaseManager
 
 MAX_PEOPLE_SHOWN = 100  # the invite dialog never lists more people than this
-MAX_SEARCH_LENGTH = 32
+MAX_SEARCH_LENGTH = 32  # characters of the name typed in the invite dialog search box
 
 
 class SocialManager:
+    """The rules for friends and invitations: who may ask whom, who sees whom as online, and what
+    an invitation allows. The saving itself is done by the database.
+    """
+
     def __init__(self, database: DatabaseManager, online_usernames):
         """`online_usernames` is a function that returns the (lowercase) names of everyone
         connected to the server right now. The server provides it."""

@@ -15,6 +15,11 @@ MAX_FOLDER_NAME_LENGTH = 24
 
 
 class FolderManager:
+    """The rules for folders: limits, names, and that a folder belongs to one user.
+
+    The saving itself is done by the database (see database.py).
+    """
+
     def __init__(self, database: DatabaseManager):
         self._database = database
 

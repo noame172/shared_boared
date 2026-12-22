@@ -20,7 +20,7 @@ TOOLS = [("select", "Select  (V)"), ("hand", "Pan  (H or hold Space)"), ("pen", 
          ("eraser", "Eraser  (E)"), ("fill", "Fill a drawing with the chosen colour  (F)"), ("text", "Text  (T)"),
          ("sticky", "Sticky note  (N)"), ("rect", "Rectangle  (R)"), ("circle", "Ellipse  (O)"),
          ("line", "Line  (L)")]
-SWATCH_SPACING = 26
+SWATCH_SPACING = 26  # distance between the colour dots in the toolbar
 # These tools draw in the DARK version of the chosen colour (the pale one would be hard to
 # see on the board), so while one of them is chosen the colour dots show that dark version.
 # The pen is not in the list: it has its own colour plate (see _build_pen_panel).
@@ -31,10 +31,13 @@ PEN_COLOR_SPACING = 30  # distance between the colours of the pen's colour plate
 PEN_SIZE_DOTS = (6, 10, 16)  # how big each choice is drawn (the real pen widths are in pen.py)
 MAX_AVATARS = 4  # more people than this are shown as "+2"
 EDGE_MARGIN = 14  # distance of the panels from the window edges
-ZOOM_STEP = 1.2
+ZOOM_STEP = 1.2  # each zoom button press multiplies the zoom by this
 
 
 class FloatingControls:
+    """The small cards floating over the board: title, share buttons, toolbar, zoom, pen options.
+    """
+
     def __init__(self, board):
         self.board = board
         self.title_card = self._build_title_panel()
@@ -170,20 +173,25 @@ class FloatingControls:
         zoom_lift = 0 if zoom_fits_beside else tools_height + theme.px(8)
         self.zoom_card.place(x=usable_width - margin, y=height - margin - zoom_lift, anchor="se")
 
-        # Pop-up messages must appear above the toolbar (the value is in unscaled pixels).
-        if self.board.tool in TOOLS_WITH_COLOR_PLATE and self.pen_panel_open:
-            if self.board.tool == "pen":
-                self.pen_size_row.pack(fill="x", before=self.pen_color_canvas)
-            else:
-                self.pen_size_row.pack_forget()
-            self.pen_card.fit_now()  # without this the card keeps a 1-pixel size and cannot be seen
-            self.pen_card.place(x=tools_center, y=height - margin - tools_height - theme.px(8), anchor="s")
-        else:
-            self.pen_card.place_forget()
+        self._place_pen_panel(tools_center, height - margin - tools_height - theme.px(8))
 
+        # Pop-up messages ("Item deleted"...) must appear above the toolbar (the value is in unscaled pixels).
         self.board.app.toasts.bottom_gap = round((tools_height + margin) / theme.UI_SCALE) + 4
         for card in (self.title_card, self.share_card, self.tool_card, self.zoom_card, self.pen_card):
             tk.Misc.tkraise(card)
+
+    def _place_pen_panel(self, center_x: int, bottom_y: int) -> None:
+        """Show the pen / fill panel just above the toolbar, or hide it when it is not wanted."""
+        wanted = self.board.tool in TOOLS_WITH_COLOR_PLATE and self.pen_panel_open
+        if not wanted:
+            self.pen_card.place_forget()
+            return
+        if self.board.tool == "pen":  # the fill tool has no size, so only the pen shows the size row
+            self.pen_size_row.pack(fill="x", before=self.pen_color_canvas)
+        else:
+            self.pen_size_row.pack_forget()
+        self.pen_card.fit_now()  # without this the card keeps a 1-pixel size and cannot be seen
+        self.pen_card.place(x=center_x, y=bottom_y, anchor="s")
 
     # ---- keeping the panels up to date --------------------------------------------------
     def highlight_tool(self, tool: str) -> None:

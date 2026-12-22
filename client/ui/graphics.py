@@ -16,7 +16,7 @@ from client.ui import theme
 
 # Images already drawn, so each one is calculated only once.
 _cache: dict = {}
-MAX_CACHED_IMAGES = 600
+MAX_CACHED_IMAGES = 600  # made-once pictures kept in memory; the cache is emptied when it grows past this
 
 
 def clear_cache() -> None:
@@ -31,6 +31,90 @@ def _coverage(distance_outside: float) -> float:
     return max(0.0, min(1.0, 0.5 - distance_outside))
 
 
+class _RoundedRectanglePainter:
+    """Works out the colour of every pixel of a rounded rectangle (with optional border and shadow).
+
+    The picture is anti-aliased: pixels on the edge get a blend of inside and outside colours,
+    which is what makes the corners look smooth instead of jagged.
+    """
+
+    SHADOW_DARKNESS = 0.13  # how black the shadow is at its darkest (0 = invisible, 1 = black)
+
+    def __init__(self, width, height, radius, fill, background, border, shadow):
+        self.width, self.height = width, height
+        self.fill, self.background, self.border = fill, background, border
+        self.shadow = shadow  # pixels kept free on every side for the shadow
+        self.radius = max(0, min(radius, (width - 2 * shadow) // 2, (height - 2 * shadow) // 2))
+        self.shadow_drop = shadow // 4  # light comes from above, so the shadow sits a bit lower
+        self.border_width = max(1, theme.px(1)) if border else 0
+        self.half_width = (width - 2 * shadow) / 2.0  # of the rectangle itself, without the shadow area
+        self.half_height = (height - 2 * shadow) / 2.0
+
+    def distance_outside(self, x, y, moved_down=0.0):
+        """Distance from the point to the rectangle's edge; negative when inside."""
+        # This is a well known formula (the "signed distance" of a rounded box): measure how far
+        # the point is from the centre, minus the part of the box that is straight (not rounded).
+        from_center_x = abs(x - self.shadow - self.half_width) - (self.half_width - self.radius)
+        from_center_y = abs(y - self.shadow - self.half_height - moved_down) - (self.half_height - self.radius)
+        corner = math.hypot(max(from_center_x, 0), max(from_center_y, 0))
+        return corner + min(max(from_center_x, from_center_y), 0) - self.radius
+
+    def pixel_color(self, x, y):
+        distance = self.distance_outside(x, y)
+        behind = self._color_behind(x, y)
+        if distance >= 0.5:  # completely outside the rectangle
+            return behind
+        inside = self.fill
+        if self.border_width:  # near the edge the colour turns into the border colour
+            inside = theme.mix(self.border, self.fill, -distance - self.border_width + 0.5)
+        return theme.mix(behind, inside, _coverage(distance))
+
+    def _color_behind(self, x, y):
+        """The background colour, darkened where the soft shadow falls."""
+        if not self.shadow:
+            return self.background
+        shadow_distance = max(0.0, self.distance_outside(x, y, self.shadow_drop))
+        if shadow_distance >= self.shadow:
+            return self.background
+        darkness = self.SHADOW_DARKNESS * (1 - shadow_distance / self.shadow) ** 2  # fades with distance
+        return theme.mix(self.background, "#000000", darkness)
+
+    def paint(self) -> tk.PhotoImage:
+        width, height = self.width, self.height
+        image = tk.PhotoImage(width=width, height=height)
+
+        # Calculating every pixel would be slow. Only the corners need it: along a straight
+        # side all pixels in a row (or column) are the same, and the middle is one colour.
+        corner_size = self.shadow + self.radius + self.shadow_drop + self.border_width + 1
+        corner_width = min(width // 2, corner_size)
+        corner_height = min(height // 2, corner_size)
+        has_middle_x = width > 2 * corner_width
+        has_middle_y = height > 2 * corner_height
+
+        # `image.put(colour, to=(left, top, right, bottom))` fills an area with one colour.
+        if has_middle_x and has_middle_y:
+            image.put(self.fill, to=(corner_width, corner_height, width - corner_width, height - corner_height))
+        if has_middle_x:  # the top and bottom sides: one colour per row
+            for y in list(range(corner_height)) + list(range(height - corner_height, height)):
+                color = self.pixel_color(width / 2.0, y + 0.5)  # + 0.5 = the centre of the pixel
+                image.put(color, to=(corner_width, y, width - corner_width, y + 1))
+        if has_middle_y:  # the left and right sides: one colour per column
+            for x in list(range(corner_width)) + list(range(width - corner_width, width)):
+                color = self.pixel_color(x + 0.5, height / 2.0)
+                image.put(color, to=(x, corner_height, x + 1, height - corner_height))
+        for top in (0, height - corner_height):  # the four corners, pixel by pixel
+            for left in (0, width - corner_width):
+                self._paint_corner(image, left, top, corner_width, corner_height)
+        return image
+
+    def _paint_corner(self, image, left, top, corner_width, corner_height) -> None:
+        rows = []
+        for y in range(top, top + corner_height):
+            colors = [self.pixel_color(x + 0.5, y + 0.5) for x in range(left, left + corner_width)]
+            rows.append("{" + " ".join(colors) + "}")  # Tk's format for a row of pixels
+        image.put(" ".join(rows), to=(left, top))
+
+
 def rounded_rectangle(width: int, height: int, radius: int, fill: str, background: str,
                       border: str | None = None, shadow: int = 0) -> tk.PhotoImage:
     """An image of exactly width x height pixels containing a rounded rectangle.
@@ -40,69 +124,11 @@ def rounded_rectangle(width: int, height: int, radius: int, fill: str, backgroun
     """
     width, height = max(2, int(width)), max(2, int(height))
     key = ("rectangle", width, height, radius, fill, background, border, shadow)
-    if key in _cache:
-        return _cache[key]
-
-    image = tk.PhotoImage(width=width, height=height)
-    radius = max(0, min(radius, (width - 2 * shadow) // 2, (height - 2 * shadow) // 2))
-    shadow_drop = shadow // 4  # light comes from above, so the shadow sits a bit lower
-    border_width = max(1, theme.px(1)) if border else 0
-    half_width = (width - 2 * shadow) / 2.0
-    half_height = (height - 2 * shadow) / 2.0
-
-    def distance_outside(x, y, moved_down=0.0):
-        """Distance from the point to the rectangle's edge; negative when inside."""
-        # This is a well known formula (the "signed distance" of a rounded box).
-        from_center_x = abs(x - shadow - half_width) - (half_width - radius)
-        from_center_y = abs(y - shadow - half_height - moved_down) - (half_height - radius)
-        corner = math.hypot(max(from_center_x, 0), max(from_center_y, 0))
-        return corner + min(max(from_center_x, from_center_y), 0) - radius
-
-    def pixel_color(x, y):
-        distance = distance_outside(x, y)
-        behind = background
-        if shadow:
-            shadow_distance = max(0.0, distance_outside(x, y, shadow_drop))
-            if shadow_distance < shadow:
-                darkness = 0.13 * (1 - shadow_distance / shadow) ** 2  # fades with distance
-                behind = theme.mix(background, "#000000", darkness)
-        if distance >= 0.5:  # completely outside
-            return behind
-        inside = fill
-        if border_width:  # near the edge the colour turns into the border colour
-            inside = theme.mix(border, fill, -distance - border_width + 0.5)
-        return theme.mix(behind, inside, _coverage(distance))
-
-    # Calculating every pixel would be slow. Only the corners need it: along a straight
-    # side all pixels in a row (or column) are the same, and the middle is one colour.
-    corner_width = min(width // 2, shadow + radius + shadow_drop + border_width + 1)
-    corner_height = min(height // 2, shadow + radius + shadow_drop + border_width + 1)
-    has_middle_x = width > 2 * corner_width
-    has_middle_y = height > 2 * corner_height
-
-    # `image.put(colour, to=(left, top, right, bottom))` fills an area.
-    if has_middle_x and has_middle_y:
-        image.put(fill, to=(corner_width, corner_height, width - corner_width, height - corner_height))
-    if has_middle_x:  # the top and bottom sides
-        for y in list(range(corner_height)) + list(range(height - corner_height, height)):
-            color = pixel_color(width / 2.0, y + 0.5)  # + 0.5 = the centre of the pixel
-            image.put(color, to=(corner_width, y, width - corner_width, y + 1))
-    if has_middle_y:  # the left and right sides
-        for x in list(range(corner_width)) + list(range(width - corner_width, width)):
-            color = pixel_color(x + 0.5, height / 2.0)
-            image.put(color, to=(x, corner_height, x + 1, height - corner_height))
-    for top in (0, height - corner_height):  # the four corners, pixel by pixel
-        for left in (0, width - corner_width):
-            rows = []
-            for y in range(top, top + corner_height):
-                colors = [pixel_color(x + 0.5, y + 0.5) for x in range(left, left + corner_width)]
-                rows.append("{" + " ".join(colors) + "}")  # Tk's format for a row of pixels
-            image.put(" ".join(rows), to=(left, top))
-
-    if len(_cache) > MAX_CACHED_IMAGES:
-        _cache.clear()
-    _cache[key] = image
-    return image
+    if key not in _cache:  # drawing is slow, so every picture is made only once
+        if len(_cache) > MAX_CACHED_IMAGES:
+            _cache.clear()
+        _cache[key] = _RoundedRectanglePainter(width, height, radius, fill, background, border, shadow).paint()
+    return _cache[key]
 
 
 # Icons are drawn on a 20 x 20 grid. Each icon is a list of parts:

@@ -25,6 +25,11 @@ class Toasts:
 
     def show(self, text: str, action_label: str | None = None, on_action=None, is_error=False,
              duration_ms: int = DURATION_MS) -> None:
+        """Show a small message that rises from the bottom, and remove it after `duration_ms`.
+
+        `action_label` adds a clickable word (such as "Undo" or "Join") that calls `on_action`.
+        Only one message is shown at a time: a new one replaces the old one.
+        """
         self.clear()
         background = theme.DANGER if is_error else theme.TOAST
         box = tk.Frame(self.window, bg=background, padx=theme.px(14), pady=theme.px(8))

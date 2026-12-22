@@ -14,7 +14,7 @@ from client.ui.board.history import Changed
 from common.models import MAX_CONTENT_LENGTH
 
 NEW_TEXT_SIZE = {"text": (300.0, 36.0), "sticky": (170.0, 140.0)}  # width, height
-TEXT_LINE_HEIGHT = 22.0
+TEXT_LINE_HEIGHT = 22.0  # board units; used to size a note for the text typed in it
 SHAPE_PADDING = 10  # keeps the text box inside a shape's outline
 
 
@@ -34,6 +34,11 @@ class EditSession:
 
 
 class TextEditor:
+    """Lets the user type into a note or text label directly on the board.
+
+    A normal Tk text box is placed over the object while editing, then its text is saved.
+    """
+
     def __init__(self, board):
         self.board = board
         self.session: EditSession | None = None

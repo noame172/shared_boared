@@ -15,14 +15,17 @@ from client.ui.popups import Dialog
 TOOL_KEYS = {"v": "select", "h": "hand", "p": "pen", "e": "eraser", "f": "fill", "t": "text", "n": "sticky", "s": "sticky", "r": "rect",
              "o": "circle", "l": "line"}
 ARROW_DIRECTIONS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
-NUDGE_STEP = 1
+NUDGE_STEP = 1  # board units an arrow key moves the selection
 BIG_NUDGE_STEP = 10  # with Shift
-ZOOM_STEP = 1.2
+ZOOM_STEP = 1.2  # Ctrl+= and Ctrl+- multiply the zoom by this
 SHIFT_KEY = 0x1  # bits of event.state that tell which keys are held
-CONTROL_KEY = 0x4
+CONTROL_KEY = 0x4  # (event.state is a number; each key sets one bit)
 
 
 class KeyboardShortcuts:
+    """Reacts to the keys pressed while a board is open (tool letters, Ctrl+Z, arrows, Delete...).
+    """
+
     def __init__(self, board):
         self.board = board
         self.space_held = False  # holding Space turns the mouse into the pan tool
