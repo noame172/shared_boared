@@ -9,6 +9,7 @@ from __future__ import annotations
 import secrets
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 # The tables. "IF NOT EXISTS" means running this on an existing database changes nothing.
@@ -35,6 +36,13 @@ CREATE TABLE IF NOT EXISTS board_objects(
     x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
     content TEXT NOT NULL, color TEXT NOT NULL, creator TEXT NOT NULL,
     created REAL NOT NULL, modified REAL NOT NULL
+);
+-- Pasted pictures. A picture object on a board only holds the id; the PNG file itself is here.
+CREATE TABLE IF NOT EXISTS images(
+    id TEXT PRIMARY KEY,
+    board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    data BLOB NOT NULL,
+    created REAL NOT NULL
 );
 -- who is a member of which board, and what they may do there
 CREATE TABLE IF NOT EXISTS permissions(
@@ -230,6 +238,19 @@ class DatabaseManager:
 
     def delete_object(self, board_id: int, object_id: str) -> None:
         self._write("DELETE FROM board_objects WHERE id=? AND board_id=?", (object_id, board_id))
+
+    # ---- pictures ------------------------------------------------------------------------------
+    def save_image(self, board_id: int, image_id: str, data: bytes) -> None:
+        self._write("INSERT INTO images(id, board_id, data, created) VALUES(?,?,?,?)",
+                    (image_id, board_id, data, time.time()))
+
+    def get_image(self, board_id: int, image_id: str) -> bytes | None:
+        """The PNG file, or None if this board has no picture with that id."""
+        row = self._read_one("SELECT data FROM images WHERE id=? AND board_id=?", (image_id, board_id))
+        return bytes(row["data"]) if row else None
+
+    def count_images(self, board_id: int) -> int:
+        return self._read_one("SELECT COUNT(*) AS total FROM images WHERE board_id=?", (board_id,))["total"]
 
     # ---- folders -----------------------------------------------------------------------------
     def create_folder(self, owner_id: int, name: str, color: str) -> int:

@@ -9,6 +9,7 @@ import tkinter as tk
 
 from client.ui.board.geometry import KINDS_WITHOUT_TEXT
 from client.ui.board.history import Changed
+from client.ui.board.pictures import paste_picture
 from client.ui.popups import Dialog
 
 TOOL_KEYS = {"v": "select", "h": "hand", "p": "pen", "e": "eraser", "f": "fill", "t": "text", "n": "sticky", "s": "sticky", "r": "rect",
@@ -76,6 +77,8 @@ class KeyboardShortcuts:
             board.actions.redo() if shift_held else board.actions.undo()
         elif key == "y":
             board.actions.redo()
+        elif key == "v":
+            paste_picture(board)  # a screenshot (or any picture) from the clipboard
         elif key == "d":
             board.actions.duplicate_selected()
         elif key == "a":

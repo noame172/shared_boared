@@ -76,6 +76,8 @@ class ClientConnection(threading.Thread):
             "obj_add": self._handle_add_object,
             "obj_update": self._handle_update_object,
             "obj_delete": self._handle_delete_object,
+            "upload_image": self._handle_upload_image,
+            "get_image": self._handle_get_image,
             "ai_analyze": self._handle_ai_analyze,
             "export_board": self._handle_export,
             "import_board": self._handle_import,
@@ -352,6 +354,15 @@ class ClientConnection(threading.Thread):
         object_id = message.get("id")
         self._server.boards.delete_object(self.user, board_id, object_id)
         self._tell_others(board_id, "obj_deleted", id=object_id, by=self.user.username)
+
+    # ---- pictures ----------------------------------------------------------------------------------
+    def _handle_upload_image(self, message):
+        image_id = self._server.boards.add_image(self.user, self._require_board(), message.get("data"))
+        return {"image_id": image_id}
+
+    def _handle_get_image(self, message):
+        data = self._server.boards.get_image(self.user, self._require_board(), message.get("image_id"))
+        return {"data": data}
 
     # ---- AI and files ----------------------------------------------------------------------------
     def _handle_ai_analyze(self, message):

@@ -14,7 +14,7 @@ from common.models import ValidationError, parse_stroke, stroke_is_filled
 MIN_SIZE = 24  # an object cannot be resized smaller than this
 ZOOM_MIN, ZOOM_MAX = 0.2, 3.0  # 20% to 300%
 # Kinds of object that cannot hold typed text (double-click and Enter do nothing on them).
-KINDS_WITHOUT_TEXT = ("line", "stroke")
+KINDS_WITHOUT_TEXT = ("line", "stroke", "image")
 
 
 def bounding_box(board_object: dict) -> tuple:

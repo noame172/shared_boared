@@ -77,7 +77,7 @@ def _text_that_fits(canvas, x, y, text, width, height, size, scale, **options):
 
 
 # ---- one object ---------------------------------------------------------------------------------
-def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera) -> None:
+def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera, pictures=None) -> None:
     tags = (BOARD, OBJECT, object_tag(board_object["id"]))
     scale = camera.scale
     x, y = camera.to_screen(board_object["x"], board_object["y"])
@@ -88,6 +88,9 @@ def draw_object(canvas: tk.Canvas, board_object: dict, camera: Camera) -> None:
         canvas.create_line(x, y, x + width, y + height, fill=board_object["color"],
                            width=max(1.0, 3 * scale), capstyle="round", tags=tags)
         return  # lines have no text and no author label
+    if kind == "image":
+        _draw_picture(canvas, board_object, x, y, width, height, scale, pictures, tags)
+        return  # pictures have no text and no author label
     if kind == "stroke":
         pen_width, points = stroke_points(board_object)
         screen_points = [camera.to_screen(point_x, point_y) for point_x, point_y in points]
@@ -127,6 +130,21 @@ def draw_pen_line(canvas: tk.Canvas, screen_points: list, color: str, thickness:
         # smooth=True rounds off the corners between points; "round" ends and joints look like ink.
         canvas.create_line(*flat_numbers, fill=color, width=thickness, smooth=True,
                            capstyle="round", joinstyle="round", tags=tags)
+
+
+def _draw_picture(canvas, board_object, x, y, width, height, scale, pictures, tags) -> None:
+    """The picture itself, or a grey box saying "Loading" while it is being downloaded."""
+    picture_id = board_object["content"]
+    image = pictures.image_for_size(picture_id, width, height) if pictures else None
+    if image is None:
+        if pictures:
+            pictures.request_if_missing(picture_id)
+        rounded_box(canvas, x, y, x + width, y + height, 8 * scale, fill=theme.SUNKEN, outline=theme.BORDER, tags=tags)
+        canvas.create_text(x + width / 2, y + height / 2, text="Loading picture…", fill=theme.TEXT_MUTED,
+                           font=board_font(14, scale), tags=tags)
+        return
+    canvas.create_image(x, y, anchor="nw", image=image, tags=tags)
+    canvas.create_rectangle(x, y, x + width, y + height, outline=theme.BORDER, tags=tags)  # a thin frame
 
 
 def _draw_sticky(canvas, note, x, y, width, height, scale, tags) -> None:

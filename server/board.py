@@ -5,15 +5,21 @@ happens here, is saved to the database, and is then sent to everyone on the boar
 """
 from __future__ import annotations
 
+import base64
 import hmac
+import struct
 import threading
+import uuid
 
-from common.models import EDITABLE_FIELDS, BoardObject, ValidationError
+from common.models import EDITABLE_FIELDS, MAX_IMAGE_BYTES, BoardObject, ValidationError
 from security import LoginThrottle
 from server.database import DatabaseManager
 
 MAX_OBJECTS_PER_BOARD = 1000  # drawings can add many small objects
 MAX_OBJECTS_PER_IMPORT = 200
+MAX_IMAGES_PER_BOARD = 40
+MAX_IMAGE_PIXELS = 4096  # width or height
+PNG_START = b"\x89PNG\r\n\x1a\n"  # every PNG file begins with these 8 bytes
 MAX_BOARD_NAME_LENGTH = 40
 MAX_INVITE_INPUT_LENGTH = 32
 ROLES_THAT_MAY_EDIT = ("owner", "editor")
@@ -177,12 +183,49 @@ class BoardManager:
     def add_object(self, user: User, board_id: int, kind: str, fields: dict) -> dict:
         board, _role = self._get_editable_board(user, board_id)
         new_object = BoardObject.create(kind, fields, user.username)  # checks the values first
+        self._check_picture_exists(board_id, new_object)
         with board.lock:
             if len(board) >= MAX_OBJECTS_PER_BOARD:
                 raise LimitExceeded(f"board is full ({MAX_OBJECTS_PER_BOARD} objects)")
             board.put(new_object)
             self._database.save_object(board_id, new_object.to_dict())
             return new_object.to_dict()
+
+    # ---- pictures -------------------------------------------------------------------------
+    def add_image(self, user: User, board_id: int, base64_text) -> str:
+        """Store a pasted picture (a PNG, sent as base64 text). Returns the id to put in the object."""
+        self._get_editable_board(user, board_id)
+        try:
+            data = base64.b64decode(base64_text, validate=True) if isinstance(base64_text, str) else b""
+        except ValueError:
+            raise ValidationError("the picture is not valid base64") from None
+        if not data.startswith(PNG_START) or len(data) < 33:
+            raise ValidationError("the picture must be a PNG file")
+        if len(data) > MAX_IMAGE_BYTES:
+            raise ValidationError(f"the picture is too big (limit {MAX_IMAGE_BYTES // 1000} KB)")
+        # In a PNG, bytes 16-24 hold the width and height as two 4-byte numbers.
+        width, height = struct.unpack(">II", data[16:24])
+        if not (1 <= width <= MAX_IMAGE_PIXELS and 1 <= height <= MAX_IMAGE_PIXELS):
+            raise ValidationError("the picture's width or height is out of range")
+        if self._database.count_images(board_id) >= MAX_IMAGES_PER_BOARD:
+            raise LimitExceeded(f"a board can hold at most {MAX_IMAGES_PER_BOARD} pictures")
+        image_id = uuid.uuid4().hex
+        self._database.save_image(board_id, image_id, data)
+        return image_id
+
+    def get_image(self, user: User, board_id: int, image_id) -> str:
+        """The picture as base64 text. Anyone who is a member of the board may look at it."""
+        if self._database.get_role(user.id, board_id) is None:
+            raise PermissionDenied("you are not a member of this board")
+        data = self._database.get_image(board_id, image_id) if isinstance(image_id, str) else None
+        if data is None:
+            raise NotFound("picture not found")
+        return base64.b64encode(data).decode("ascii")
+
+    def _check_picture_exists(self, board_id: int, new_object: BoardObject) -> None:
+        """A picture object must point to a picture that was uploaded to THIS board."""
+        if new_object.kind == "image" and self._database.get_image(board_id, new_object.content) is None:
+            raise ValidationError("upload the picture first")
 
     def update_object(self, user: User, board_id: int, object_id: str, fields: dict) -> dict:
         board, _role = self._get_editable_board(user, board_id)
@@ -204,7 +247,9 @@ class BoardManager:
     # ---- export and import -------------------------------------------------------------
     def export_board(self, board_id: int) -> dict:
         board = self.get_board(board_id)
-        return {"format": "shared-board/1", "board": board.name, "objects": board.snapshot()}
+        # Pictures are left out: their files live on the server, so they would be broken in another board.
+        objects = [item for item in board.snapshot() if item["kind"] != "image"]
+        return {"format": "shared-board/1", "board": board.name, "objects": objects}
 
     def import_objects(self, user: User, board_id: int, items: list) -> int:
         """Add the objects from an exported file. Returns how many were added."""
@@ -214,6 +259,8 @@ class BoardManager:
 
         # Check every item before adding any, so a bad file changes nothing.
         new_objects = [self._object_from_import(user, item) for item in items]
+        for new_object in new_objects:
+            self._check_picture_exists(board_id, new_object)
 
         with board.lock:
             if len(board) + len(new_objects) > MAX_OBJECTS_PER_BOARD:

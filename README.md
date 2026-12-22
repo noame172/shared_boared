@@ -3,7 +3,7 @@
 Real-time collaborative whiteboard. Python 3.10+ (Tkinter for the GUI). No npm - this is NOT a Node project. The one-time TLS cert uses the openssl tool, or `pip install cryptography` if openssl is missing (typical on Windows).
 
 ## Run it
-    python3 demo.py          # headless end-to-end self-test (62 checks, prints a walkthrough)
+    python3 demo.py          # headless end-to-end self-test (73 checks, prints a walkthrough)
 
 Manual mode (separate terminals / machines):
     python3 server_main.py
@@ -54,11 +54,14 @@ The board is an endless canvas. Double-click empty space for a sticky note. Drag
 | Pan | hold Space and drag, middle or right drag, mouse wheel (Shift = sideways) |
 | Zoom / show everything / actual size | Ctrl+wheel or Ctrl+= / Ctrl+-, Ctrl+0, Ctrl+1 |
 | Undo / redo | Ctrl+Z, Ctrl+Y |
+| Paste a screenshot or copied picture | Ctrl+V (Windows; moves, resizes and deletes like any other object) |
 | Duplicate, select all, delete | Ctrl+D, Ctrl+A, Delete |
 | Nudge selection | arrows (Shift = 10x) |
 | Edit text / finish editing | Enter or double-click / Esc |
 
 Set `BOARD_REDUCE_MOTION=1` to turn animations off (the Windows "animation effects" setting is respected too).
+
+Pictures: copy a picture (or take a screenshot with Win+Shift+S) and press Ctrl+V on a board. Big pictures are shrunk to fit 150 KB; a board holds up to 40. The picture file is stored on the server and only its id is part of the board, so boards stay light; other people download a picture the first time they see it. Pictures are not included in board exports.
 
 Folders: the left side of **Your boards** lists All boards, Unfiled and your own folders (+ to add one, right-click a folder to rename or delete it). Drag a board card onto a folder, or right-click it and choose **Move to**. Folders are private to you; deleting one never deletes its boards.
 

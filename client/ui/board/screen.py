@@ -31,6 +31,7 @@ from client.ui.board.history import Changed
 from client.ui.board.keyboard import KeyboardShortcuts
 from client.ui.board.mouse import MouseController
 from client.ui.board.pen import DEFAULT_PEN_COLOR
+from client.ui.board.pictures import PictureCache
 
 GRID_SPACING = 24  # distance between the background dots, in board units
 MIN_GRID_SPACING = 14  # in pixels; closer than this when zoomed out looks noisy
@@ -65,6 +66,7 @@ class BoardFrame(tk.Frame):
         self.canvas.pack(fill="both", expand=True)
 
         # The order matters: later helpers use earlier ones.
+        self.pictures = PictureCache(self)  # pasted pictures this screen has downloaded
         self.actions = BoardActions(self)
         self.editor = TextEditor(self)
         self.controls = FloatingControls(self)
@@ -168,7 +170,7 @@ class BoardFrame(tk.Frame):
         board_object = self.objects.get(object_id)
         if board_object is None:
             return
-        drawing.draw_object(self.canvas, board_object, self.camera)  # lands on top of everything
+        drawing.draw_object(self.canvas, board_object, self.camera, self.pictures)  # lands on top of everything
         self._restore_stacking_order(board_object, tag)
         if self.editor.editing_id == object_id:  # its text box is covering it
             self.canvas.itemconfigure(tag, state="hidden")
@@ -189,7 +191,7 @@ class BoardFrame(tk.Frame):
         self.canvas.delete(drawing.BOARD)
         self.draw_grid()
         for board_object in self.objects_oldest_first():
-            drawing.draw_object(self.canvas, board_object, self.camera)
+            drawing.draw_object(self.canvas, board_object, self.camera, self.pictures)
         self.draw_selection()
         self.draw_empty_hint()
         self.controls.show_zoom(self.camera.zoom)
@@ -273,6 +275,8 @@ class BoardFrame(tk.Frame):
         changes = []
         for object_id in self.selection:
             board_object = self.objects[object_id]
+            if board_object["kind"] == "image":
+                continue  # a picture has no colour to change
             color = swatch.ink if board_object["kind"] in ("text", "line", "stroke") else swatch.fill
             if board_object["color"] != color:
                 changes.append(Changed(object_id, {"color": board_object["color"]}, {"color": color}))

@@ -30,6 +30,8 @@ COLOR_PATTERN = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 POSITION_LIMIT = 10_000  # x and y must be between -10000 and 10000
 SIZE_LIMIT = 5_000
+MAX_IMAGE_BYTES = 150_000  # one picture; it is sent as text (a third bigger) and a message is limited to 256 KB
+IMAGE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")  # a picture is referred to by a random id
 MAX_CONTENT_LENGTH = 500  # characters of text in one object
 MAX_USERNAME_LENGTH = 32
 LATEST_TIMESTAMP = 4e9  # times are "seconds since 1970"; this is roughly the year 2096
@@ -404,6 +406,32 @@ class ShapeObject(BoardObject):
         if self.content:
             return f'{self._shape} shape labelled "{self.content}"'
         return f"{self._shape} shape"
+
+
+@register_kinds("image")
+class ImageObject(BoardObject):
+    """A picture pasted on the board. The picture itself is too big to send with every board
+    update, so `content` is only the picture's id: the PNG file is stored by the server
+    (see the `images` table) and downloaded separately by clients that need to show it."""
+
+    DEFAULT_COLOR = "#ffffff"  # not used, every object has a colour
+    DEFAULT_SIZE = (320.0, 200.0)
+
+    @property
+    def kind(self) -> str:
+        return "image"
+
+    @staticmethod
+    def _check_content(content) -> str:
+        if not isinstance(content, str) or not IMAGE_ID_PATTERN.match(content):
+            raise ValidationError("a picture needs the id of an uploaded image")
+        return content
+
+    def _check_size(self, w, h):
+        return self._check_positive_size(w, h)
+
+    def describe(self) -> str:
+        return "a pasted picture"
 
 
 @register_kinds("stroke")

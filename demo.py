@@ -4,6 +4,7 @@ It starts a real server with a temporary database, connects three users and chec
 everything works. Each check prints PASS or FAIL. Each `check_...` function below is one
 numbered section of the output.
 """
+import base64
 import logging
 import socket
 import struct
@@ -11,6 +12,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import setup_env
@@ -319,8 +321,47 @@ def check_drawing(clients: dict) -> None:
     check("a stroke can be moved", response["ok"] and response["object"]["x"] == 200)
 
 
+def tiny_png(width: int = 2, height: int = 2) -> bytes:
+    """A real PNG file, solid red, made without any library."""
+    def chunk(name: bytes, data: bytes) -> bytes:
+        body = name + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    row = b"\x00" + b"\xff\x00\x00" * width
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b""))
+
+
+def check_pictures(clients: dict) -> None:
+    print("\n10. Pasted pictures")
+    alice = clients["alice"]  # still on the "Invite test" board
+    png = base64.b64encode(tiny_png()).decode("ascii")
+    upload = alice.request_sync("upload_image", data=png)
+    check("a PNG can be uploaded", upload["ok"] and len(upload["image_id"]) == 32)
+    image_id = upload["image_id"]
+
+    fields = {"x": 5, "y": 5, "w": 100, "h": 60, "content": image_id}
+    response = alice.request_sync("obj_add", kind="image", fields=fields)
+    check("a picture object is accepted", response["ok"])
+    response = alice.request_sync("obj_add", kind="image", fields=dict(fields, content="0" * 32))
+    check("a picture that was never uploaded is refused", not response["ok"])
+    response = alice.request_sync("obj_add", kind="image", fields=dict(fields, content="not-an-id"))
+    check("a picture with a bad id is refused", not response["ok"] and response["code"] == "invalid")
+
+    check("the picture can be downloaded again", alice.request_sync("get_image", image_id=image_id)["data"] == png)
+    check("a missing picture is not found", alice.request_sync("get_image", image_id="1" * 32)["code"] == "not_found")
+    for label, data in (("not base64", "***"), ("not a PNG", base64.b64encode(b"hello" * 20).decode()),
+                        ("too big", base64.b64encode(tiny_png(200, 300) + b"0" * 160_000).decode())):
+        response = alice.request_sync("upload_image", data=data)
+        check(f"bad picture refused: {label}", not response["ok"] and response["code"] == "invalid")
+    huge = alice.request_sync("upload_image", data=base64.b64encode(tiny_png(5000, 5)).decode("ascii"))
+    check("a picture with huge dimensions is refused", not huge["ok"])
+
+    export = alice.request_sync("export_board")
+    check("pictures are left out of exports", all(item["kind"] != "image" for item in export["data"]["objects"]))
+
+
 def check_data_is_saved(server: BoardServer, database_file: Path, board_id: int) -> None:
-    print("\n10. Persistence")
+    print("\n11. Persistence")
     server.shutdown()
     reopened = DatabaseManager(database_file)
     check("data survives a server restart", len(reopened.load_objects(board_id)) == 124)
@@ -354,6 +395,7 @@ def main() -> int:
     check_folders(clients)
     check_friends_and_invitations(port, clients, received)
     check_drawing(clients)
+    check_pictures(clients)
     check_data_is_saved(server, database_file, board_id)
 
     print(f"\n{sum(results)}/{len(results)} checks passed")
