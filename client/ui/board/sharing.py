@@ -186,9 +186,12 @@ class InviteDialog:
     def _on_destroy(self, event) -> None:
         if event.widget is self.dialog.body:  # <Destroy> also fires for every widget inside
             self.app.remove_friends_listener(self.reload)
+            # Cancel through the same widget that scheduled the timers (dialog.body). Cancelling
+            # through another widget makes Tk fail later when the dialog is destroyed, which left
+            # a blank white box on the screen instead of closing the dialog.
             for timer in (self._search_timer, self._refresh_timer):
                 if timer:
-                    self.app.after_cancel(timer)
+                    self.dialog.body.after_cancel(timer)
 
 
 def show_invite_dialog(board) -> None:
