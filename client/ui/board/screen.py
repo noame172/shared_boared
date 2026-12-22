@@ -257,10 +257,12 @@ class BoardFrame(tk.Frame):
     def set_pen_size(self, index: int) -> None:
         self.pen_size_index = index
         self.controls.show_pen_options()
+        self.controls.close_pen_panel()  # it covers the bottom of the board, so hide it once chosen
 
     def set_pen_color(self, color: str) -> None:
         self.pen_color = color
         self.controls.show_pen_options()
+        self.controls.close_pen_panel()
 
     def pick_color(self, index: int) -> None:
         """Choose a colour for new objects, and recolour the selected ones."""

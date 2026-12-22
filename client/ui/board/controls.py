@@ -42,6 +42,9 @@ class FloatingControls:
         self.tool_card = self._build_toolbar()
         self.zoom_card = self._build_zoom_panel()
         self.pen_card = self._build_pen_panel()  # only shown while the pen is chosen
+        # The panel hides itself after the user picks a size or colour, because it covers the
+        # bottom of the board. Choosing the tool again (click or shortcut key) brings it back.
+        self.pen_panel_open = False
 
     @staticmethod
     def _floating_card(parent, padding: int, radius: int) -> Card:
@@ -168,7 +171,7 @@ class FloatingControls:
         self.zoom_card.place(x=usable_width - margin, y=height - margin - zoom_lift, anchor="se")
 
         # Pop-up messages must appear above the toolbar (the value is in unscaled pixels).
-        if self.board.tool in TOOLS_WITH_COLOR_PLATE:
+        if self.board.tool in TOOLS_WITH_COLOR_PLATE and self.pen_panel_open:
             if self.board.tool == "pen":
                 self.pen_size_row.pack(fill="x", before=self.pen_color_canvas)
             else:
@@ -186,6 +189,7 @@ class FloatingControls:
     def highlight_tool(self, tool: str) -> None:
         for name, button in self.tool_buttons.items():
             button.change(selected=name == tool)
+        self.pen_panel_open = tool in TOOLS_WITH_COLOR_PLATE
         self.paint_swatches()  # the dots may need to switch between pale and dark
         self.show_pen_options()
         self.layout()  # the pen size panel appears or disappears
@@ -201,6 +205,11 @@ class FloatingControls:
 
     def show_zoom(self, zoom: float) -> None:
         self.zoom_button.change(text=f"{round(zoom * 100)}%")
+
+    def close_pen_panel(self) -> None:
+        """Hide the panel (the choice made in it stays)."""
+        self.pen_panel_open = False
+        self.layout()
 
     def show_pen_options(self) -> None:
         """Draw the pen's size choices and colour plate, with a ring around each chosen one."""
