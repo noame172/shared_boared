@@ -15,7 +15,6 @@ from common.models import EDITABLE_FIELDS, MAX_IMAGE_BYTES, BoardObject, Validat
 from security import LoginThrottle
 from server.database import DatabaseManager
 
-MAX_OBJECTS_PER_IMPORT = 200  # objects in one imported file
 MAX_IMAGES_PER_BOARD = 40
 MAX_IMAGE_PIXELS = 4096  # width or height
 PNG_START = b"\x89PNG\r\n\x1a\n"  # every PNG file begins with these 8 bytes
@@ -251,8 +250,8 @@ class BoardManager:
     def import_objects(self, user: User, board_id: int, items: list) -> int:
         """Add the objects from an exported file. Returns how many were added."""
         board, _role = self._get_editable_board(user, board_id)
-        if not isinstance(items, list) or len(items) > MAX_OBJECTS_PER_IMPORT:
-            raise ValidationError(f"objects must be a list of at most {MAX_OBJECTS_PER_IMPORT}")
+        if not isinstance(items, list):
+            raise ValidationError("objects must be a list")
 
         # Check every item before adding any, so a bad file changes nothing.
         new_objects = [self._object_from_import(user, item) for item in items]

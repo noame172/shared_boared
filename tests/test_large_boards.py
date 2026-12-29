@@ -1,10 +1,13 @@
 """A board may hold any number of objects, and must still open when it is very big."""
 from __future__ import annotations
 
+import json
 import socket
 import threading
 import unittest
 
+from client.ui.board.importing import MAX_BATCH_BYTES, split_into_batches
+from common.models import ValidationError
 from common.protocol import (MAX_TO_CLIENT_BYTES, MAX_TO_SERVER_BYTES, ProtocolError, receive_message,
                              send_message)
 from server.board import BoardManager, User
@@ -37,6 +40,21 @@ class LargeBoards(unittest.TestCase):
             thread.start()
             self.assertEqual(receive_message(receiver, MAX_TO_CLIENT_BYTES), message)
             thread.join()
+
+    def test_a_big_file_is_split_into_batches_that_fit_in_one_message(self):
+        items = [{"kind": "sticky", "x": 0, "y": 0, "content": "n" * 100} for _ in range(5000)]
+
+        batches = split_into_batches(items, "alice")
+
+        self.assertGreater(len(batches), 1)
+        self.assertEqual(sum(len(batch) for batch in batches), len(items))
+        for batch in batches:
+            self.assertLess(len(json.dumps(batch, separators=(",", ":"))), MAX_BATCH_BYTES + 100)
+
+    def test_one_bad_object_rejects_the_whole_file(self):
+        items = [{"kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10}, {"kind": "nonsense"}]
+        with self.assertRaises(ValidationError):
+            split_into_batches(items, "alice")
 
 
 if __name__ == "__main__":

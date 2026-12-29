@@ -6,9 +6,11 @@ import tkinter as tk
 from tkinter import filedialog
 
 from client.ui import theme
+from client.ui.board.importing import split_into_batches
 from client.ui.people_list import PeopleList, describe_last_seen
 from client.ui.popups import Dialog
 from client.ui.widgets import Button, Field
+from common.models import ValidationError
 
 
 class InviteDialog:
@@ -229,18 +231,28 @@ def import_board(board) -> None:
     try:
         with open(path, encoding="utf-8") as file:
             objects = json.load(file)["objects"]
-    except (OSError, ValueError, KeyError, TypeError) as error:
+        batches = split_into_batches(objects, board.app.username)
+    except (OSError, ValueError, KeyError, TypeError, ValidationError) as error:
         board.app.show_error(f"Not a valid board file: {error}")
         return
+    _send_batches(board, batches)
+
+
+def _send_batches(board, batches: list, imported_so_far: int = 0) -> None:
+    """Send the first batch. When the server has answered, send the rest the same way."""
 
     def on_response(response):
-        if not board.winfo_exists():
+        if not board.winfo_exists():  # the user left the board, so stop here
             return
         if not response["ok"]:
-            board.app.show_error(response["error"])
+            board.app.show_error(f"Imported {imported_so_far} items, then: {response['error']}")
             return
+        imported = imported_so_far + response["imported"]
         board.reload(response["objects"])
+        if len(batches) > 1:
+            _send_batches(board, batches[1:], imported)
+            return
         board.fit()
-        board.app.notify(f"Imported {response['imported']} items")
+        board.app.notify(f"Imported {imported} items")
 
-    board.app.network.request("import_board", on_response, objects=objects)
+    board.app.network.request("import_board", on_response, objects=batches[0])
