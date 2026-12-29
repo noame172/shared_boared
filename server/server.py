@@ -17,7 +17,8 @@ import time
 from pathlib import Path
 
 from common.models import ValidationError
-from common.protocol import ConnectionClosed, ProtocolError, receive_message, send_message
+from common.protocol import (MAX_TO_CLIENT_BYTES, MAX_TO_SERVER_BYTES, ConnectionClosed, ProtocolError,
+                             receive_message, send_message)
 from security import LoginThrottle, PasswordHasher, SecretsManager, validate_credentials
 from server.ai import AIManager, AIResponseError
 from server.board import BoardManager, InviteRequired, LimitExceeded, NotFound, PermissionDenied, User
@@ -102,7 +103,7 @@ class ClientConnection(threading.Thread):
         """Returns False if the message could not be sent (the client has probably left)."""
         try:
             with self._send_lock:
-                send_message(self._socket, message)
+                send_message(self._socket, message, MAX_TO_CLIENT_BYTES)
             return True
         except (OSError, ProtocolError):
             return False
@@ -112,7 +113,7 @@ class ClientConnection(threading.Thread):
         try:
             self._start_encryption()
             while True:  # one request after another, until the client disconnects
-                self._answer(receive_message(self._socket))
+                self._answer(receive_message(self._socket, MAX_TO_SERVER_BYTES))
         except (ConnectionClosed, ConnectionResetError, socket.timeout):
             pass  # normal ways for a connection to end
         except ssl.SSLError as error:

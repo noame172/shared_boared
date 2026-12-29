@@ -19,8 +19,12 @@ import json
 import socket
 import struct
 
-# No single message may be bigger than this, so a bad client cannot fill up our memory.
-MAX_MESSAGE_BYTES = 256 * 1024
+# The two directions have different size limits, so both functions below take `max_bytes`.
+# Client -> server is kept small, so a bad client cannot fill up the server's memory.
+MAX_TO_SERVER_BYTES = 256 * 1024
+# Server -> client has no real limit: opening a board sends ALL its objects in one message,
+# and a board may hold any number of them. (This is the biggest length 4 bytes can hold.)
+MAX_TO_CLIENT_BYTES = 2**32 - 1
 
 # How the length is written: ">I" means one 4-byte whole number, biggest byte first.
 LENGTH_FORMAT = ">I"
@@ -35,20 +39,20 @@ class ConnectionClosed(Exception):
     """The other side closed the connection."""
 
 
-def send_message(sock: socket.socket, message: dict) -> None:
+def send_message(sock: socket.socket, message: dict, max_bytes: int) -> None:
     # separators=(",", ":") leaves out the spaces, which makes the message smaller.
     body = json.dumps(message, separators=(",", ":")).encode("utf-8")
-    if len(body) > MAX_MESSAGE_BYTES:
+    if len(body) > max_bytes:
         raise ProtocolError("message too large")
     length = struct.pack(LENGTH_FORMAT, len(body))
     sock.sendall(length + body)
 
 
-def receive_message(sock: socket.socket) -> dict:
+def receive_message(sock: socket.socket, max_bytes: int) -> dict:
     """Wait for the next whole message and return it."""
     (length,) = struct.unpack(LENGTH_FORMAT, _receive_exactly(sock, LENGTH_BYTES))
     # Check the length BEFORE reading that many bytes.
-    if length == 0 or length > MAX_MESSAGE_BYTES:
+    if length == 0 or length > max_bytes:
         raise ProtocolError(f"invalid message length {length}")
 
     body = _receive_exactly(sock, length)

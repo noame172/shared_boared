@@ -15,7 +15,6 @@ from common.models import EDITABLE_FIELDS, MAX_IMAGE_BYTES, BoardObject, Validat
 from security import LoginThrottle
 from server.database import DatabaseManager
 
-MAX_OBJECTS_PER_BOARD = 1000  # drawings can add many small objects
 MAX_OBJECTS_PER_IMPORT = 200  # objects in one imported file
 MAX_IMAGES_PER_BOARD = 40
 MAX_IMAGE_PIXELS = 4096  # width or height
@@ -34,7 +33,7 @@ class NotFound(Exception):
 
 
 class LimitExceeded(Exception):
-    """A board would end up with too many objects."""
+    """A board or user would end up with too many of something (pictures, folders)."""
 
 
 class InviteRequired(Exception):
@@ -185,8 +184,6 @@ class BoardManager:
         new_object = BoardObject.create(kind, fields, user.username)  # checks the values first
         self._check_picture_exists(board_id, new_object)
         with board.lock:
-            if len(board) >= MAX_OBJECTS_PER_BOARD:
-                raise LimitExceeded(f"board is full ({MAX_OBJECTS_PER_BOARD} objects)")
             board.put(new_object)
             self._database.save_object(board_id, new_object.to_dict())
             return new_object.to_dict()
@@ -263,8 +260,6 @@ class BoardManager:
             self._check_picture_exists(board_id, new_object)
 
         with board.lock:
-            if len(board) + len(new_objects) > MAX_OBJECTS_PER_BOARD:
-                raise LimitExceeded(f"import would exceed {MAX_OBJECTS_PER_BOARD} objects")
             for new_object in new_objects:
                 board.put(new_object)
                 self._database.save_object(board_id, new_object.to_dict())

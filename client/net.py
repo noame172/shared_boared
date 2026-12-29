@@ -12,7 +12,8 @@ import ssl
 import threading
 from typing import Callable
 
-from common.protocol import ConnectionClosed, ProtocolError, receive_message, send_message
+from common.protocol import (MAX_TO_CLIENT_BYTES, MAX_TO_SERVER_BYTES, ConnectionClosed, ProtocolError,
+                             receive_message, send_message)
 
 
 class NetworkClient:
@@ -67,7 +68,7 @@ class NetworkClient:
                 self._waiting_callbacks[number] = callback
         try:
             with self._send_lock:
-                send_message(self._socket, {"type": request_type, "req": number, **fields})
+                send_message(self._socket, {"type": request_type, "req": number, **fields}, MAX_TO_SERVER_BYTES)
         except (OSError, ProtocolError, AttributeError):  # AttributeError: there is no socket
             with self._requests_lock:
                 self._waiting_callbacks.pop(number, None)
@@ -110,7 +111,7 @@ class NetworkClient:
         """Runs on the reader thread until the connection ends."""
         try:
             while self._socket is sock:
-                self._handle_message(receive_message(sock))
+                self._handle_message(receive_message(sock, MAX_TO_CLIENT_BYTES))
         except (ConnectionClosed, ProtocolError, OSError, AttributeError):
             pass
         finally:
